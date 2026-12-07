@@ -5,7 +5,7 @@
 #   ./install_linux.sh
 #
 # Creates:
-#   ~/.local/share/finoteku/                  app bundle (binary + lib + data)
+#   ~/.local/lib/finoteku/                    app bundle (binary + lib + data)
 #   ~/.local/bin/finoteku                     symlink launcher
 #   ~/.local/share/applications/finoteku.desktop
 #   ~/.local/share/icons/hicolor/<size>/apps/finoteku.png
@@ -19,7 +19,13 @@ DISPLAY_NAME="Finoteku"
 ICON_SOURCE="assets/icon_apps.png"
 
 PREFIX="${HOME}/.local"
-APP_DIR="${PREFIX}/share/finoteku"
+APP_DIR="${PREFIX}/lib/${APP_NAME}"
+# Settings and login live here (path_provider: XDG data dir + application id), apart from the
+# bundle, so reinstalling never touches them.
+DATA_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/${APP_ID}"
+# Before 0.5.12 the bundle went here, which is also path_provider's fallback data folder
+# (used while DATA_DIR does not exist): every install wiped the settings and the login.
+OLD_APP_DIR="${PREFIX}/share/${APP_NAME}"
 BIN_DIR="${PREFIX}/bin"
 BIN_LINK="${BIN_DIR}/${APP_NAME}"
 DESKTOP_DIR="${PREFIX}/share/applications"
@@ -42,6 +48,17 @@ fail() {
 command -v desktop-file-validate >/dev/null 2>&1 || fail "desktop-file-validate not found (package: desktop-file-utils)"
 
 # --- Install bundle ----------------------------------------------------------
+
+if [ -x "${OLD_APP_DIR}/${APP_NAME}" ]; then
+    echo "🚚 Moving settings out of the old install folder ${OLD_APP_DIR} ..."
+    if [ ! -d "${DATA_DIR}" ]; then
+        mkdir -p "${DATA_DIR}"
+        # everything the app wrote there; the bundle's own files stay behind
+        find "${OLD_APP_DIR}" -mindepth 1 -maxdepth 1 \
+            ! -name "${APP_NAME}" ! -name data ! -name lib -exec mv -t "${DATA_DIR}" {} +
+    fi
+    rm -rf "${OLD_APP_DIR}"
+fi
 
 echo "📦 Installing bundle to ${APP_DIR} ..."
 rm -rf "${APP_DIR}"
