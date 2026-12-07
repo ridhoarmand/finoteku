@@ -23,6 +23,7 @@ import '../../transfer/models/transfer_models.dart';
 import '../../transfer/models/transfer.dart' as transfer_model;
 import '../../transfer/screens/transfer_detail_screen.dart'; // Import untuk transferByIdProvider
 import '../utils/transaction_screen_helpers.dart';
+import '../../../utils/keyboard.dart';
 
 class AddEditTransactionScreen extends ConsumerStatefulWidget {
   final Transaction? initialTransaction;
@@ -271,7 +272,10 @@ class _AddEditTransactionScreenState
           ),
         ),
         // Save stays reachable above the keyboard and at the end of long forms
-        bottomNavigationBar: SafeArea(
+        // (a Scaffold does not lift its bottomNavigationBar over the keyboard by itself)
+        bottomNavigationBar: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: SafeArea(
           minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton(
                     style: FilledButton.styleFrom(
@@ -304,6 +308,7 @@ class _AddEditTransactionScreenState
                                         )),
                           ),
                   ),
+        ),
         ),
       ),
     );
@@ -503,7 +508,8 @@ class _AddEditTransactionScreenState
   }
 
   Future<void> _saveTransaction() async {
-    _unfocus();
+    await closeKeyboard(context);
+    if (!mounted) return;
     if (!_formKey.currentState!.validate()) return;
 
     if (_selectedWallet == null) {

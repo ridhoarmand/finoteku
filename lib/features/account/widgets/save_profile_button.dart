@@ -3,6 +3,7 @@ import 'package:finoteku/theme/ph_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../providers/edit_profile_provider.dart';
+import '../../../utils/keyboard.dart';
 
 class SaveProfileButton extends ConsumerWidget {
   final GlobalKey<FormState> formKey;
@@ -54,7 +55,8 @@ class SaveProfileButton extends ConsumerWidget {
   }
 
   Future<void> _saveProfile(BuildContext context, WidgetRef ref) async {
-    if (!formKey.currentState!.validate()) {
+    await closeKeyboard(context);
+    if (!context.mounted || !formKey.currentState!.validate()) {
       return;
     }
 

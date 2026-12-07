@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../auth/services/auth_service.dart';
 import '../../../core/localization/app_localizations.dart';
+import '../../../utils/keyboard.dart';
 
 class ChangePasswordScreen extends ConsumerStatefulWidget {
   const ChangePasswordScreen({super.key});
@@ -33,7 +34,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   }
 
   Future<void> _handleChangePassword() async {
-    if (!_formKey.currentState!.validate()) return;
+    await closeKeyboard(context);
+    if (!mounted || !_formKey.currentState!.validate()) return;
 
     setState(() {
       _isLoading = true;

@@ -9,6 +9,7 @@ import '../providers/category_providers.dart';
 import '../services/category_service.dart';
 import '../theme/category_theme.dart';
 import '../widgets/category_icon_picker.dart';
+import '../../../utils/keyboard.dart';
 
 class AddEditCategoryScreen extends ConsumerStatefulWidget {
   final CategoryType categoryType;
@@ -503,7 +504,8 @@ class _AddEditCategoryScreenState extends ConsumerState<AddEditCategoryScreen> {
   }
 
   Future<void> _saveCategory() async {
-    if (!_formKey.currentState!.validate()) {
+    await closeKeyboard(context);
+    if (!mounted || !_formKey.currentState!.validate()) {
       return;
     }
 

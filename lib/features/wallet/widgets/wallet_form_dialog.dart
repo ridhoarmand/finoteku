@@ -7,6 +7,7 @@ import '../../../utils/wallet_icon_helper.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../transaction/widgets/amount_section.dart';
+import '../../../utils/keyboard.dart';
 
 class WalletFormDialog extends ConsumerStatefulWidget {
   final String title;
@@ -132,7 +133,10 @@ class _WalletFormDialogState extends ConsumerState<WalletFormDialog> {
         ),
       ),
       // Save stays reachable above the keyboard, same as the transaction form
-      bottomNavigationBar: SafeArea(
+      // (a Scaffold does not lift its bottomNavigationBar over the keyboard by itself)
+        bottomNavigationBar: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: SafeArea(
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: FilledButton(
           style: FilledButton.styleFrom(
@@ -149,6 +153,7 @@ class _WalletFormDialogState extends ConsumerState<WalletFormDialog> {
               : Text(ref.tr(context, 'save')),
         ),
       ),
+        ),
     );
   }
 
@@ -210,7 +215,8 @@ class _WalletFormDialogState extends ConsumerState<WalletFormDialog> {
   }
 
   Future<void> _handleSave() async {
-    if (!_formKey.currentState!.validate()) return;
+    await closeKeyboard(context);
+    if (!mounted || !_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
     try {
       final balance = CurrencyFormatter.parse(_balanceController.text) ?? 0;
