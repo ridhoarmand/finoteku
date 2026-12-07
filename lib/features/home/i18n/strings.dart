@@ -4,7 +4,10 @@
 const Map<String, String> homeStringsEn = {
   // Android home-screen widget
   'w_balance': 'Balance',
-  'w_today': 'Spent today',
+  'w_income': 'In',
+  'w_expense': 'Out',
+  'w_month': 'This month',
+  'w_empty': 'No transactions yet',
   'w_last': 'Last recorded',
   'w_last_today': 'today',
   'w_last_yesterday': 'yesterday',
@@ -53,7 +56,10 @@ const Map<String, String> homeStringsEn = {
 const Map<String, String> homeStringsId = {
   // Widget layar utama Android
   'w_balance': 'Saldo',
-  'w_today': 'Keluar hari ini',
+  'w_income': 'Masuk',
+  'w_expense': 'Keluar',
+  'w_month': 'Bulan ini',
+  'w_empty': 'Belum ada transaksi',
   'w_last': 'Terakhir dicatat',
   'w_last_today': 'hari ini',
   'w_last_yesterday': 'kemarin',

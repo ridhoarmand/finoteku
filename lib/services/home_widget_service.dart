@@ -1,58 +1,103 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/widgets.dart' show ValueNotifier, WidgetsBinding;
 import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
 
 import '../core/logging/logger.dart';
+import '../models/category.dart';
 import '../models/ledger_entry.dart';
 import '../models/wallet.dart';
 import '../utils/currency_formatter.dart';
 
-/// What the home-screen widget shows. A record, so equal snapshots compare equal.
-typedef WidgetSnapshot = ({double balance, double todayExpense, DateTime? lastEntry});
+/// One recent transaction on the widget.
+typedef WidgetTx = ({String title, double signed, DateTime date});
 
-/// Balance over visible wallets (same total as Beranda), today's spending there,
-/// and the date of the newest entry in [entries] (any wallet: recording is recording).
-WidgetSnapshot widgetSnapshot(List<LedgerEntry> entries, List<Wallet> wallets, DateTime now) {
-  final visible = {for (final w in wallets) if (!w.isHidden) w.id};
-  DateTime? last;
-  var spent = 0.0;
-  for (final e in entries) {
-    if (last == null || e.date.isAfter(last)) last = e.date;
-    final today = e.date.year == now.year && e.date.month == now.month && e.date.day == now.day;
-    if (today && e.transferId == null && e.signedAmount < 0 && visible.contains(e.walletId)) spent += e.amount;
-  }
-  final balance = wallets.where((w) => !w.isHidden).fold<double>(0, (s, w) => s + w.balance);
-  return (balance: balance, todayExpense: spent, lastEntry: last);
+/// What the home-screen widget shows.
+typedef WidgetSnapshot = ({
+  double balance,
+  double monthIncome,
+  double monthExpense,
+  List<WidgetTx> recent,
+  DateTime? lastEntry,
+});
+
+/// Same numbers as Beranda: balance over visible wallets, this month's income and
+/// expense ([month]: entries since the 1st, transfers left out), plus the 3 newest
+/// transactions in [latest] (newest first) titled by their note, else their category.
+WidgetSnapshot widgetSnapshot({
+  required List<LedgerEntry> month,
+  required List<LedgerEntry> latest,
+  required List<Wallet> wallets,
+  required List<Category> categories,
+}) {
+  final txs = month.where((e) => e.transferId == null);
+  double sum(bool income) => txs.where((e) => (e.signedAmount >= 0) == income).fold(0, (s, e) => s + e.amount);
+  final catName = {for (final c in categories) c.id: c.name};
+  final recent = [
+    for (final e in latest.where((e) => e.transferId == null).take(3))
+      (
+        title: (e.notes?.trim().isNotEmpty ?? false) ? e.notes!.trim() : (catName[e.categoryId] ?? '-'),
+        signed: e.signedAmount,
+        date: e.date,
+      ),
+  ];
+  final dates = [...month, ...latest].map((e) => e.date);
+  return (
+    balance: wallets.where((w) => !w.isHidden).fold<double>(0, (s, w) => s + w.balance),
+    monthIncome: sum(true),
+    monthExpense: sum(false),
+    recent: recent,
+    lastEntry: dates.isEmpty ? null : dates.reduce((a, b) => a.isAfter(b) ? a : b),
+  );
 }
 
 /// Bridge to the Android widget (android/.../FinotekuWidget.kt). No-op elsewhere.
+/// The widget keeps its own show/hide-amounts switch, so real numbers are always sent.
 class HomeWidgetService {
   static const _provider = 'id.ridhoarmand.finoteku.FinotekuWidget';
   static const addUri = 'finoteku://add';
   static final _day = DateFormat('yyyy-MM-dd');
-  static Object? _lastPushed;
+  static String? _lastPushed;
   static StreamSubscription<Uri?>? _clicks;
 
   static bool get _android => !kIsWeb && Platform.isAndroid;
 
-  /// [labels]: already translated texts, keyed as the widget reads them.
-  static Future<void> push(WidgetSnapshot s, {required bool hidden, required Map<String, String> labels}) async {
+  /// [labels]: already translated texts, keyed as the widget reads them;
+  /// [locale]: the app language, for dates like "2 Des".
+  static Future<void> push(WidgetSnapshot s, {required Map<String, String> labels, required String locale}) async {
     if (!_android) return;
-    final key = (s, hidden, labels.values.join('|'));
+    String money(double v) => CurrencyFormatter.format(v.abs(), 'IDR');
+    final data = <String, Object>{
+      'signed_in': true,
+      'balance': CurrencyFormatter.format(s.balance, 'IDR'),
+      'month_income': money(s.monthIncome),
+      'month_expense': money(s.monthExpense),
+      'last_entry_day': s.lastEntry == null ? '' : _day.format(s.lastEntry!),
+      'tx_count': s.recent.length,
+      for (final (i, t) in s.recent.indexed) ...{
+        'tx${i}_title': t.title,
+        'tx${i}_amount': '${t.signed >= 0 ? '+' : '−'}${money(t.signed)}',
+        'tx${i}_income': t.signed >= 0,
+        'tx${i}_day': _day.format(t.date),
+        'tx${i}_date': DateFormat('d MMM', locale).format(t.date),
+      },
+      ...labels,
+    };
+    final key = jsonEncode(data);
     if (key == _lastPushed) return;
     _lastPushed = key;
-    final now = DateTime.now();
     try {
       await Future.wait([
-        HomeWidget.saveWidgetData<bool>('signed_in', true),
-        HomeWidget.saveWidgetData<String>('balance', hidden ? 'Rp ••••••' : CurrencyFormatter.format(s.balance, 'IDR')),
-        HomeWidget.saveWidgetData<String>('today_expense', CurrencyFormatter.format(s.todayExpense, 'IDR')),
-        HomeWidget.saveWidgetData<String>('snapshot_day', _day.format(now)),
-        HomeWidget.saveWidgetData<String>('last_entry_day', s.lastEntry == null ? '' : _day.format(s.lastEntry!)),
-        for (final l in labels.entries) HomeWidget.saveWidgetData<String>(l.key, l.value),
+        for (final MapEntry(:key, :value) in data.entries)
+          switch (value) {
+            bool b => HomeWidget.saveWidgetData<bool>(key, b),
+            int n => HomeWidget.saveWidgetData<int>(key, n),
+            _ => HomeWidget.saveWidgetData<String>(key, value.toString()),
+          },
       ]);
       await HomeWidget.updateWidget(qualifiedAndroidName: _provider);
     } catch (e, st) {
@@ -73,16 +118,37 @@ class HomeWidgetService {
     }
   }
 
-  /// Calls [openAdd] when the widget's "+ Catat" started or resumed the app. Once per process.
-  static void listenForAdd(void Function() openAdd) {
+  /// A "+ Catat" tap not handled yet. Set from the first moment (see [start]), used by
+  /// [listenForAdd] once the app can navigate: at a cold start the tap arrives during
+  /// the splash, long before the shell exists.
+  static final _wantsAdd = ValueNotifier(false);
+  static bool _addListener = false;
+
+  /// Call once in main(), before runApp, so no "+ Catat" tap is missed.
+  static void start() {
     if (!_android || _clicks != null) return;
     void handle(Uri? uri) {
-      if (uri?.toString() == addUri) openAdd();
+      if (uri?.toString() == addUri) _wantsAdd.value = true;
     }
 
     _clicks = HomeWidget.widgetClicked.listen(handle);
     HomeWidget.initiallyLaunchedFromHomeWidget().then(handle).catchError((Object e) {
       AppLogger.e('home widget launch check failed', error: e);
     });
+  }
+
+  /// Runs [openAdd] for each pending "+ Catat" tap, now and later. Call where the app can
+  /// navigate (signed in, router ready). Once per process.
+  static void listenForAdd(void Function() openAdd) {
+    if (!_android || _addListener) return;
+    _addListener = true;
+    void check() {
+      if (!_wantsAdd.value) return;
+      _wantsAdd.value = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => openAdd());
+    }
+
+    _wantsAdd.addListener(check);
+    check();
   }
 }

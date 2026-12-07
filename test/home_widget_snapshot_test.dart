@@ -1,37 +1,56 @@
+import 'package:finoteku/models/category.dart';
 import 'package:finoteku/models/ledger_entry.dart';
 import 'package:finoteku/models/wallet.dart';
 import 'package:finoteku/services/home_widget_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-LedgerEntry e(String wallet, double signed, DateTime date, {String? transfer}) => LedgerEntry(
-  entryId: '$wallet$signed$date', userId: 'u', walletId: wallet, amount: signed.abs(), signedAmount: signed,
-  date: date, kind: transfer == null ? 'transaction' : 'transfer_out', transferId: transfer,
+LedgerEntry e(String wallet, double signed, int day, {String? cat, String? notes, String? transfer}) => LedgerEntry(
+  entryId: '$wallet$signed$day', userId: 'u', walletId: wallet, categoryId: cat, amount: signed.abs(),
+  signedAmount: signed, date: DateTime(2026, 12, day), notes: notes,
+  kind: transfer == null ? 'transaction' : 'transfer_out', transferId: transfer,
 );
 
+final t0 = DateTime(2026);
 Wallet w(String id, double balance, {bool hidden = false}) =>
-    Wallet(id: id, userId: 'u', name: id, balance: balance, isHidden: hidden, createdAt: DateTime(2026), updatedAt: DateTime(2026));
+    Wallet(id: id, userId: 'u', name: id, balance: balance, isHidden: hidden, createdAt: t0, updatedAt: t0);
 
 void main() {
-  final now = DateTime(2026, 11, 23, 20);
-  final today = DateTime(2026, 11, 23);
   final wallets = [w('bca', 1000), w('cash', 200), w('old', 50, hidden: true)];
+  final categories = [
+    Category(id: 'makan', userId: 'u', name: 'Makanan', type: CategoryType.expense, createdAt: t0, updatedAt: t0),
+    Category(id: 'gaji', userId: 'u', name: 'Gaji', type: CategoryType.income, createdAt: t0, updatedAt: t0),
+  ];
 
-  test('today spending: expenses on visible wallets today only', () {
-    final s = widgetSnapshot([
-      e('bca', -100, today),
-      e('cash', -30, today),
-      e('cash', 500, today), // income
-      e('bca', -40, today, transfer: 't1'), // transfer
-      e('old', -10, today), // hidden wallet
-      e('bca', -70, DateTime(2026, 11, 22)), // yesterday
-    ], wallets, now);
-    expect(s.todayExpense, 130);
-    expect(s.balance, 1200);
-    expect(s.lastEntry, today);
+  test('month totals leave transfers out; balance counts visible wallets', () {
+    final s = widgetSnapshot(
+      month: [e('bca', -100, 5), e('cash', 500, 3), e('bca', -40, 4, transfer: 't1'), e('old', -10, 2)],
+      latest: const [],
+      wallets: wallets,
+      categories: categories,
+    );
+    expect((s.monthIncome, s.monthExpense, s.balance), (500.0, 110.0, 1200.0));
   });
 
-  test('no entries: nothing recorded yet', () {
-    final s = widgetSnapshot([], wallets, now);
-    expect((s.todayExpense, s.lastEntry), (0.0, null));
+  test('three newest transactions, no transfers, titled by note else category', () {
+    final s = widgetSnapshot(
+      month: const [],
+      latest: [
+        e('bca', -40, 7, transfer: 't1'),
+        e('cash', -25, 7, cat: 'makan', notes: '  Kopi susu '),
+        e('bca', 500, 6, cat: 'gaji'),
+        e('bca', -30, 5, cat: 'makan'),
+        e('bca', -9, 4, cat: 'makan'),
+      ],
+      wallets: wallets,
+      categories: categories,
+    );
+    expect(s.recent.map((t) => (t.title, t.signed)), [('Kopi susu', -25.0), ('Gaji', 500.0), ('Makanan', -30.0)]);
+    expect(s.lastEntry, DateTime(2026, 12, 7)); // the transfer counts as recording
+  });
+
+  test('nothing recorded yet', () {
+    final s = widgetSnapshot(month: const [], latest: const [], wallets: wallets, categories: categories);
+    expect(s.recent, isEmpty);
+    expect((s.lastEntry, s.monthExpense), (null, 0.0));
   });
 }

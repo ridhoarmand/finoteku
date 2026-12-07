@@ -35,6 +35,11 @@
                  the Android process has started. This theme is visible to the user
                  while the Flutter UI initializes. After that, this theme continues
                  to determine the Window background behind the Flutter UI. -->
+            <!-- Links opening this activity are handled in Dart (Supabase auth via app_links,
+                 the widget's finoteku://add via home_widget). Flutter's own deep linking would
+                 also hand them to GoRouter, which sent finoteku://add to "/" (splash, then
+                 Beranda) on top of the add form. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <meta-data
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"

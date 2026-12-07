@@ -11,6 +11,7 @@ import 'theme/theme_provider.dart';
 import 'services/supabase_service.dart';
 import 'services/connectivity_service.dart';
 import 'utils/environment.dart';
+import 'services/home_widget_service.dart';
 import 'widgets/app_splash.dart';
 
 import 'features/notification/services/notification_service.dart';
@@ -21,6 +22,7 @@ void main() async {
   // Configure desktop window (no-op on web/mobile)
   await configureDesktopWindow();
   await ThemeModeNotifier.preload();
+  HomeWidgetService.start(); // catch the widget's "+ Catat" from the first intent on
 
   runApp(ProviderScope(child: MyApp()));
 }

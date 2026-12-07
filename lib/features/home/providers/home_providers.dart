@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/home_widget_service.dart';
+import '../../category/providers/category_providers.dart';
 import '../../transaction/providers/transaction_providers.dart';
 import '../../wallet/providers/wallet_providers.dart';
 
@@ -22,11 +23,13 @@ final selectedHomeWalletProvider =
 final widgetSnapshotProvider = FutureProvider.autoDispose.family<WidgetSnapshot, String>((ref, userId) async {
   ref.watch(transactionRefreshTriggerProvider);
   final wallets = await ref.watch(walletsProvider(userId).future);
+  final categories = await ref.watch(categoriesAllProvider(userId).future);
   final repo = ref.watch(transactionRepositoryProvider);
   final now = DateTime.now();
-  final entries = [
-    ...await repo.getLedgerEntries(userId, startDate: DateTime(now.year, now.month, now.day)),
-    ...await repo.getLedgerEntries(userId, limit: 1), // newest entry, for "last recorded"
-  ];
-  return widgetSnapshot(entries, wallets, now);
+  return widgetSnapshot(
+    month: await repo.getLedgerEntries(userId, startDate: DateTime(now.year, now.month, 1)),
+    latest: await repo.getLedgerEntries(userId, limit: 10), // newest first; transfers dropped later
+    wallets: wallets,
+    categories: categories,
+  );
 });

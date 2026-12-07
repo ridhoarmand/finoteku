@@ -6,7 +6,6 @@ import 'package:finoteku/theme/ph_icons.dart';
 import '../core/localization/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../features/settings/widgets/app_update_dialog.dart';
-import '../core/state/balance_visibility_provider.dart';
 import '../features/home/providers/home_providers.dart';
 import '../routes/app_routes.dart';
 import '../services/home_widget_service.dart';
@@ -167,19 +166,19 @@ void _syncHomeWidget(BuildContext context, WidgetRef ref) {
       if (snapshot == null || !context.mounted) return;
       HomeWidgetService.push(
         snapshot,
-        hidden: !ref.read(balanceVisibilityProvider),
         labels: {for (final k in _widgetLabels) k: ref.tr(context, k)},
+        locale: Localizations.localeOf(context).toLanguageTag(),
       );
     }
 
     ref.listen(widgetSnapshotProvider(userId), (_, _) => push());
-    ref.listen(balanceVisibilityProvider, (_, _) => push());
   }
   HomeWidgetService.listenForAdd(() => rootNavigatorKey.currentContext?.push('/transaction/add'));
 }
 
 const _widgetLabels = [
-  'w_balance', 'w_today', 'w_last', 'w_last_today', 'w_last_yesterday', 'w_last_days', 'w_last_never', 'w_add',
+  'w_balance', 'w_income', 'w_expense', 'w_month', 'w_empty', 'w_add',
+  'w_last', 'w_last_today', 'w_last_yesterday', 'w_last_days', 'w_last_never',
 ];
 
 /// One tab: icon in a pill when active (Regular → Fill), label below. ≥48dp tall.

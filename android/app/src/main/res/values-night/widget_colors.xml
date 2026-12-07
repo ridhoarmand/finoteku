@@ -8,5 +8,6 @@
     <color name="widget_muted">#A9A49A</color>
     <color name="widget_accent">#8EB0FF</color>
     <color name="widget_on_accent">#0E1B3D</color>
+    <color name="widget_income">#62CC8E</color>
     <color name="widget_expense">#FF7B6E</color>
 </resources>
