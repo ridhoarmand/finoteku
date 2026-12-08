@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -357,6 +358,48 @@ class NotificationService {
     } catch (e, stackTrace) {
       debugPrint('❌ Error scheduling notification: $e');
       debugPrint('Stack trace: $stackTrace');
+    }
+  }
+
+  static const _billKey = 'bill_reminder_ids';
+
+  /// Replaces every bill reminder (subscriptions, credit cards) with [items].
+  /// Android only: zonedSchedule is not available on desktop.
+  static Future<void> syncBillReminders(List<({int id, String title, String body, DateTime at})> items) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final id in prefs.getStringList(_billKey) ?? const <String>[]) {
+        await _notifications.cancel(id: int.parse(id));
+      }
+      final now = DateTime.now();
+      const details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'daily_notifications',
+          'Daily Notifications',
+          channelDescription: 'Daily notification reminders',
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: '@drawable/ic_stat_notification',
+        ),
+      );
+      final scheduled = <String>[];
+      for (final r in items) {
+        if (!r.at.isAfter(now)) continue;
+        await _notifications.zonedSchedule(
+          id: r.id,
+          title: r.title,
+          body: r.body,
+          scheduledDate: tz.TZDateTime.from(r.at, tz.local),
+          notificationDetails: details,
+          // a few minutes late is fine for a bill; needs no exact-alarm permission
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        );
+        scheduled.add('${r.id}');
+      }
+      await prefs.setStringList(_billKey, scheduled);
+    } catch (e) {
+      debugPrint('Error scheduling bill reminders: $e');
     }
   }
 

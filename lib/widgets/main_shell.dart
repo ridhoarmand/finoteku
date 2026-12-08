@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import '../features/notification/services/notification_service.dart';
+import '../features/subscription/bill_reminders.dart';
+import '../features/subscription/providers/subscription_providers.dart';
+import '../features/wallet/providers/wallet_providers.dart';
+import '../utils/currency_formatter.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -172,6 +177,23 @@ void _syncHomeWidget(BuildContext context, WidgetRef ref) {
     }
 
     ref.listen(widgetSnapshotProvider(userId), (_, _) => push());
+
+    // bill reminders follow the subscriptions and credit cards as they load/change
+    void remind() {
+      final subs = ref.read(subscriptionsProvider(userId)).value;
+      final wallets = ref.read(walletsProvider(userId)).value;
+      if (subs == null || wallets == null || !context.mounted) return;
+      NotificationService.syncBillReminders(billReminders(
+        subs: subs,
+        wallets: wallets,
+        now: DateTime.now(),
+        tr: (k) => ref.tr(context, k),
+        money: (v) => CurrencyFormatter.format(v, 'IDR'),
+      ));
+    }
+
+    ref.listen(subscriptionsProvider(userId), (_, _) => remind());
+    ref.listen(walletsProvider(userId), (_, _) => remind());
   }
   HomeWidgetService.listenForAdd(() => rootNavigatorKey.currentContext?.push('/transaction/add'));
 }
