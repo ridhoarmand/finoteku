@@ -21,7 +21,7 @@ class PreferencesSettingsWidget extends ConsumerWidget {
           onTap: () => context.push('/account/bot-settings'),
         ),
         SettingsTileWidget(
-          icon: PhRegular.moon,
+          icon: PhRegular.palette,
           title: t('dark_mode'),
           subtitle: t('dark_mode_sub'),
           onTap: () => context.push('/account/theme-settings'),
