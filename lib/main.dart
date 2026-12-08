@@ -122,11 +122,12 @@ class _MyAppState extends ConsumerState<MyApp> {
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
+    final accent = ref.watch(accentProvider);
     if (!_isInitialized) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
+        theme: AppTheme.light(accent),
+        darkTheme: AppTheme.dark(accent),
         themeMode: themeMode,
         home: const AppSplash(),
       );
@@ -137,10 +138,26 @@ class _MyAppState extends ConsumerState<MyApp> {
 
     return MaterialApp.router(
       title: 'Finoteku',
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      theme: AppTheme.light(accent),
+      darkTheme: AppTheme.dark(accent),
       themeMode: themeMode,
       routerConfig: router,
+      // wide window (desktop): one centred column like the phone layout instead of rows
+      // stretched edge to edge; MediaQuery gets the column width so layouts agree
+      builder: (context, child) => ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: LayoutBuilder(
+              builder: (context, c) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(size: Size(c.maxWidth, c.maxHeight)),
+                child: child!,
+              ),
+            ),
+          ),
+        ),
+      ),
       locale: localeState.effectiveLocale,
       supportedLocales: const [Locale('en'), Locale('id')],
       localizationsDelegates: const [

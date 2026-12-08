@@ -67,13 +67,30 @@ extension AppColorsX on BuildContext {
   AppColors get colors => Theme.of(this).extension<AppColors>()!;
 }
 
+/// Accent colour presets (theme settings). Each has a light and a dark set, picked so
+/// text on the accent and on its container keeps AA contrast.
+enum AppAccent {
+  blue(Color(0xFF1F56C9), Color(0xFFDDE6FA), Color(0xFF0F2A66), Color(0xFF8EB0FF), Color(0xFF0F1E40), Color(0xFF233A6E)),
+  green(Color(0xFF1E7A46), Color(0xFFD9F0E2), Color(0xFF0B3D22), Color(0xFF7FD3A0), Color(0xFF0A2E18), Color(0xFF1F4A31)),
+  teal(Color(0xFF0F766E), Color(0xFFD5EFEC), Color(0xFF073B37), Color(0xFF6FD1C6), Color(0xFF052E2A), Color(0xFF174944)),
+  purple(Color(0xFF6A3FC1), Color(0xFFE9E0FA), Color(0xFF2E1366), Color(0xFFC3A8FF), Color(0xFF26104F), Color(0xFF43307A)),
+  rose(Color(0xFFB8336A), Color(0xFFF9E0EA), Color(0xFF5C0F31), Color(0xFFFF9EC4), Color(0xFF48082A), Color(0xFF6E2246)),
+  terracotta(Color(0xFFB4501E), Color(0xFFF8E3D7), Color(0xFF5A240A), Color(0xFFFFAE85), Color(0xFF3E1605), Color(0xFF6A3318)),
+  graphite(Color(0xFF3D4450), Color(0xFFE3E6EB), Color(0xFF1B1F26), Color(0xFFC2C8D2), Color(0xFF1B1F26), Color(0xFF3A404A));
+
+  final Color light, lightContainer, onLightContainer, dark, onDark, darkContainer;
+  const AppAccent(this.light, this.lightContainer, this.onLightContainer, this.dark, this.onDark, this.darkContainer);
+
+  static AppAccent parse(String? s) => values.firstWhere((a) => a.name == s, orElse: () => blue);
+}
+
 class AppTheme {
   // Radius scale (DESIGN.md): 16 sheets/blocks, 12 cards/groups, 10 controls.
   static const double rBlock = 16;
   static const double rCard = 12;
   static const double rControl = 10;
 
-  static ThemeData get light => _build(
+  static ThemeData light([AppAccent a = AppAccent.blue]) => _build(
     Brightness.light,
     const ColorScheme(
       brightness: Brightness.light,
@@ -100,12 +117,18 @@ class AppTheme {
       inverseSurface: Color(0xFF2A2926),
       onInverseSurface: Color(0xFFF2F0EB),
       inversePrimary: Color(0xFF8EB0FF),
+    ).copyWith(
+      primary: a.light,
+      primaryContainer: a.lightContainer,
+      onPrimaryContainer: a.onLightContainer,
+      secondary: a.light,
+      inversePrimary: a.dark,
     ),
     background: const Color(0xFFF6F5F2),
     colors: AppColors.light,
   );
 
-  static ThemeData get dark => _build(
+  static ThemeData dark([AppAccent a = AppAccent.blue]) => _build(
     Brightness.dark,
     const ColorScheme(
       brightness: Brightness.dark,
@@ -132,6 +155,14 @@ class AppTheme {
       inverseSurface: Color(0xFFF2F0EB),
       onInverseSurface: Color(0xFF1C1B19),
       inversePrimary: Color(0xFF1F56C9),
+    ).copyWith(
+      primary: a.dark,
+      onPrimary: a.onDark,
+      primaryContainer: a.darkContainer,
+      onPrimaryContainer: a.lightContainer,
+      secondary: a.dark,
+      onSecondary: a.onDark,
+      inversePrimary: a.light,
     ),
     background: const Color(0xFF131211),
     colors: AppColors.dark,

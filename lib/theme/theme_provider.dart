@@ -3,9 +3,31 @@ import 'package:finoteku/theme/ph_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_theme.dart';
+
 final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
   ThemeModeNotifier.new,
 );
+
+final accentProvider = NotifierProvider<AccentNotifier, AppAccent>(AccentNotifier.new);
+
+/// The accent colour, read in [ThemeModeNotifier.preload] like the mode.
+class AccentNotifier extends Notifier<AppAccent> {
+  static const _prefsKey = 'theme_accent';
+  static String? _saved;
+
+  @override
+  AppAccent build() => AppAccent.parse(_saved);
+
+  Future<void> set(AppAccent a) async {
+    state = a;
+    try {
+      await (await SharedPreferences.getInstance()).setString(_prefsKey, a.name);
+    } catch (_) {
+      // not saved: the choice still holds until the app restarts
+    }
+  }
+}
 
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   static const String _prefsKey = 'theme_mode';
@@ -16,7 +38,9 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
 
   static Future<void> preload() async {
     try {
-      _saved = (await SharedPreferences.getInstance()).getInt(_prefsKey);
+      final prefs = await SharedPreferences.getInstance();
+      _saved = prefs.getInt(_prefsKey);
+      AccentNotifier._saved = prefs.getString(AccentNotifier._prefsKey);
     } catch (_) {
       // unreadable preferences: keep the default (light)
     }

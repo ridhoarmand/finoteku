@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:finoteku/theme/ph_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/theme_provider.dart';
 import '../../core/localization/app_localizations.dart';
 
@@ -78,8 +79,57 @@ class ThemeSettingsScreen extends ConsumerWidget {
               t('system_default_sub'),
               () => ref.read(themeModeProvider.notifier).setSystemMode(),
             ),
+            const SizedBox(height: 24),
+            Text(t('accent_title'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
+            Text(t('accent_sub'), style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 16,
+              children: [for (final a in AppAccent.values) _accentOption(context, ref, a, t('accent_${a.name}'))],
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// A swatch in the accent as it looks in the current brightness, with its name.
+  Widget _accentOption(BuildContext context, WidgetRef ref, AppAccent a, String name) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final selected = ref.watch(accentProvider) == a;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: name,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => ref.read(accentProvider.notifier).set(a),
+        child: SizedBox(
+          width: 72,
+          child: Column(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: dark ? a.dark : a.light,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: selected ? theme.colorScheme.onSurface : Colors.transparent, width: 3),
+                ),
+                child: selected ? Icon(PhRegular.check, color: dark ? a.onDark : Colors.white) : null,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                name,
+                style: theme.textTheme.labelMedium?.copyWith(fontWeight: selected ? FontWeight.w700 : null),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       ),
     );
