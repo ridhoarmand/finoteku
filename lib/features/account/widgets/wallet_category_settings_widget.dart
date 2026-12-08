@@ -23,6 +23,18 @@ class WalletCategorySettingsWidget extends ConsumerWidget {
           },
         ),
         SettingsTileWidget(
+          icon: PhRegular.repeat,
+          title: ref.tr(context, 'sub_title'),
+          subtitle: ref.tr(context, 'sub_sub'),
+          onTap: () => context.push(AppRoutes.subscriptions),
+        ),
+        SettingsTileWidget(
+          icon: PhRegular.handshake,
+          title: ref.tr(context, 'debt_title'),
+          subtitle: ref.tr(context, 'debt_sub'),
+          onTap: () => context.push(AppRoutes.debts),
+        ),
+        SettingsTileWidget(
           icon: PhRegular.squaresFour,
           title: ref.tr(context, 'manage_categories'),
           subtitle: ref.tr(context, 'manage_categories_sub'),

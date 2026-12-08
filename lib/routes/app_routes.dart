@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../features/subscription/screens/subscriptions_screen.dart';
+import '../features/debt/screens/debts_screen.dart';
 import 'package:finoteku/theme/ph_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -256,6 +258,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
         ],
       ),
+      GoRoute(
+        path: '/subscriptions',
+        builder: (context, state) => const SubscriptionsScreen(),
+      ),
+      GoRoute(
+        path: '/debts',
+        builder: (context, state) => const DebtsScreen(),
+      ),
       // Wallet management route
       GoRoute(
         path: '/wallets/manage',
@@ -358,6 +368,8 @@ class AppRoutes {
   static const String helpFAQ = '/account/help-faq';
   static const String botSettings = '/account/bot-settings';
   static const String manageWallets = '/wallets/manage';
+  static const String subscriptions = '/subscriptions';
+  static const String debts = '/debts';
   static const String selectWallet = '/wallets/select';
   static const String manageCategories = '/categories/manage';
   static const String selectCategory = '/categories/select';

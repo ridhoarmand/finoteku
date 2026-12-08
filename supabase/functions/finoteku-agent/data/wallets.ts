@@ -68,10 +68,11 @@ export async function getBalances(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<{ data: WalletRecord[] | null; error: Error | null }> {
-  const { data, error } = await supabase.from('wallets').select('id, name, balance').eq(
-    'user_id',
-    userId,
-  );
+  // people in the app's utang-piutang are wallets of type 'debt': never a wallet to
+  // record into or to list as a balance
+  const { data, error } = await supabase.from('wallets').select('id, name, balance')
+    .eq('user_id', userId)
+    .neq('type', 'debt');
 
   if (error) return { data: null, error };
 

@@ -1,0 +1,255 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+
+import '../../../core/localization/app_localizations.dart';
+import '../../../models/wallet.dart';
+import '../../../services/supabase_service.dart';
+import '../../../theme/ph_icons.dart';
+import '../../../utils/currency_formatter.dart';
+import '../../../utils/keyboard.dart';
+import '../../transaction/widgets/amount_section.dart';
+import '../../wallet/providers/wallet_providers.dart';
+import '../debt_service.dart';
+
+/// Lend, borrow, or settle with a person (new or existing). With [old], moves an old
+/// "Utang/Piutang" transaction to a person: amount, wallet and date come from it.
+class DebtFormScreen extends ConsumerStatefulWidget {
+  final DebtMove move;
+  final Wallet? person;
+  final OldDebtTx? old;
+  const DebtFormScreen({super.key, required this.move, this.person, this.old});
+
+  @override
+  ConsumerState<DebtFormScreen> createState() => _DebtFormScreenState();
+}
+
+class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  TextEditingController? _nameField; // Autocomplete's own field
+  final _amount = TextEditingController();
+  final _amountFocus = FocusNode();
+  final _notes = TextEditingController();
+  late DebtMove _move = widget.move;
+  late DateTime _date;
+  DateTime? _due;
+  String? _walletId;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final o = widget.old;
+    final p = widget.person;
+    _date = o?.date ?? DateTime.now();
+    _walletId = o?.walletId;
+    _due = p?.dueDate;
+    if (o != null) {
+      _amount.text = CurrencyFormatter.formatForInput(o.amount);
+      _notes.text = o.notes ?? '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _amountFocus.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  void _unfocus() => FocusManager.instance.primaryFocus?.unfocus();
+  bool get _opens => _move == DebtMove.lend || _move == DebtMove.borrow;
+
+  Future<void> _pickWallet(String userId) async {
+    _unfocus();
+    final title = Uri.encodeComponent(ref.tr(context, 'select_wallet_title'));
+    final r = await context.push('/wallets/select?userId=$userId&title=$title');
+    if (r is Wallet) setState(() => _walletId = r.id);
+  }
+
+  Future<DateTime?> _pickDay(DateTime initial) {
+    _unfocus();
+    final now = DateTime.now();
+    return showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(now.year - 5),
+      lastDate: DateTime(now.year + 5),
+    );
+  }
+
+  Future<void> _save(String userId, List<Wallet> people) async {
+    await closeKeyboard(context);
+    if (!mounted || !_formKey.currentState!.validate()) return;
+    final messenger = ScaffoldMessenger.of(context);
+    String tr(String k) => ref.tr(context, k);
+    if (_walletId == null) {
+      messenger.showSnackBar(SnackBar(content: Text(tr('debt_pick_wallet'))));
+      return;
+    }
+    final saved = tr('debt_saved');
+    setState(() => _saving = true);
+    try {
+      final wallets = ref.read(walletRepositoryProvider);
+      final name = widget.person?.name ?? _nameField?.text.trim() ?? '';
+      var person = widget.person ?? people.where((p) => p.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+      final details = WalletDetails(type: WalletType.debt, dueDate: _due);
+      if (person == null) {
+        person = await wallets.createWallet(
+          userId,
+          CreateWalletRequest(name: name, initialBalance: 0, details: details),
+        );
+      } else if (_opens && _due != person.dueDate) {
+        await wallets.updateWallet(person.id, userId, UpdateWalletRequest(details: details));
+      }
+      await ref
+          .read(debtServiceProvider)
+          .record(
+            personId: person.id,
+            walletId: _walletId!,
+            amount: CurrencyFormatter.parse(_amount.text) ?? 0,
+            move: _move,
+            date: _date,
+            notes: _notes.text.trim(),
+            fromTransaction: widget.old?.id,
+          );
+      HapticFeedback.lightImpact();
+      refreshAfterDebt(ref);
+      if (mounted) Navigator.of(context).pop();
+      messenger.showSnackBar(SnackBar(content: Text(saved)));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final userId = ref.watch(currentUserProvider).value?.id;
+    if (userId == null) return const Scaffold();
+    String tr(String k) => ref.tr(context, k);
+    final all = ref.watch(walletsProvider(userId)).value ?? const <Wallet>[];
+    final people = all.where((w) => w.isDebt).toList();
+    final wallet = all.where((w) => w.id == _walletId).firstOrNull;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final day = DateFormat('EEEE, d MMMM y', locale);
+    // moving an old transaction keeps its direction: an expense went out
+    final moves = widget.old == null
+        ? DebtMove.values
+        : DebtMove.values.where((m) => m.out == widget.old!.expense).toList();
+
+    return Scaffold(
+      appBar: AppBar(title: Text(tr(widget.old == null ? 'debt_${_move.name}' : 'debt_move_old'))),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final m in moves)
+                  ChoiceChip(
+                    label: Text(tr('debt_${m.name}')),
+                    selected: _move == m,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _move = m),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (widget.person != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(PhRegular.user),
+                title: Text(widget.person!.name),
+              )
+            else
+              Autocomplete<String>(
+                optionsBuilder: (v) => people
+                    .map((p) => p.name)
+                    .where((n) => v.text.isNotEmpty && n.toLowerCase().contains(v.text.toLowerCase())),
+                fieldViewBuilder: (context, controller, focus, onSubmit) {
+                  _nameField = controller;
+                  return TextFormField(
+                    controller: controller,
+                    focusNode: focus,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(labelText: tr('debt_person'), hintText: tr('debt_person_hint')),
+                    validator: (v) => (v ?? '').trim().isEmpty ? tr('debt_person_required') : null,
+                  );
+                },
+              ),
+            const SizedBox(height: 20),
+            AmountSection(controller: _amount, focusNode: _amountFocus, onSubmitted: _unfocus, onTapOutside: _unfocus),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(PhRegular.wallet),
+              title: Text(tr(_move.out ? 'debt_from_wallet' : 'debt_to_wallet')),
+              subtitle: Text(wallet?.name ?? tr('sub_choose')),
+              trailing: widget.old == null ? const Icon(PhRegular.caretRight, size: 16) : null,
+              onTap: widget.old == null ? () => _pickWallet(userId) : null,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(PhRegular.calendarBlank),
+              title: Text(tr('debt_date')),
+              subtitle: Text(day.format(_date)),
+              onTap: widget.old != null
+                  ? null
+                  : () async {
+                      final d = await _pickDay(_date);
+                      if (d != null) setState(() => _date = d);
+                    },
+            ),
+            if (_opens)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(PhRegular.bell),
+                title: Text(tr('debt_due')),
+                subtitle: Text(_due == null ? tr('debt_due_none') : day.format(_due!)),
+                trailing: _due == null
+                    ? null
+                    : IconButton(
+                        tooltip: tr('debt_due_clear'),
+                        icon: const Icon(PhRegular.x, size: 18),
+                        onPressed: () => setState(() => _due = null),
+                      ),
+                onTap: () async {
+                  final d = await _pickDay(_due ?? _date.add(const Duration(days: 30)));
+                  if (d != null) setState(() => _due = d);
+                },
+              ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _notes,
+              decoration: InputDecoration(labelText: tr('notes')),
+              onTapOutside: (_) => _unfocus(),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+              textStyle: theme.textTheme.titleMedium,
+            ),
+            onPressed: _saving ? null : () => _save(userId, people),
+            child: Text(tr('save')),
+          ),
+        ),
+      ),
+    );
+  }
+}
