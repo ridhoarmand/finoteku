@@ -44,7 +44,7 @@ final activeWalletsProvider = FutureProvider.family<List<Wallet>, String>((
 
   final repo = ref.watch(walletRepositoryProvider);
   final wallets = await repo.getWallets(userId);
-  return wallets.where((wallet) => !wallet.isHidden).toList();
+  return wallets.where((wallet) => !wallet.isHidden && wallet.isMoney).toList();
 });
 
 // Provider untuk hidden wallets saja
@@ -57,7 +57,7 @@ final hiddenWalletsProvider = FutureProvider.family<List<Wallet>, String>((
 
   final repo = ref.watch(walletRepositoryProvider);
   final wallets = await repo.getWallets(userId);
-  return wallets.where((wallet) => wallet.isHidden).toList();
+  return wallets.where((wallet) => wallet.isHidden && wallet.isMoney).toList();
 });
 
 // Helper function untuk refresh semua wallet providers

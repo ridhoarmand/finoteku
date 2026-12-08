@@ -621,7 +621,7 @@ class _WalletFilter extends ConsumerWidget {
       label: wallet?.name ?? all,
       active: wallet != null,
       onTap: () async {
-        final pick = await showWalletPicker(context, wallets: wallets, selectedId: state.walletId);
+        final pick = await showWalletPicker(context, wallets: wallets.where((w) => w.isMoney).toList(), selectedId: state.walletId);
         if (pick != null) n.updateState(ref.read(reportStateProvider).copyWith(walletId: pick.walletId));
       },
       onClear: () => n.updateState(ref.read(reportStateProvider).copyWith(walletId: null)),

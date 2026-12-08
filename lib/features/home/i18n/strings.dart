@@ -28,6 +28,7 @@ const Map<String, String> homeStringsEn = {
 
   // Monthly summary
   'this_month': 'This Month',
+  'top_spending_title': 'Biggest spending this month',
   'income': 'Income',
   'expense': 'Expense',
 
@@ -80,6 +81,7 @@ const Map<String, String> homeStringsId = {
 
   // Monthly summary
   'this_month': 'Bulan Ini',
+  'top_spending_title': 'Pengeluaran terbesar bulan ini',
   'income': 'Pemasukan',
   'expense': 'Pengeluaran',
 

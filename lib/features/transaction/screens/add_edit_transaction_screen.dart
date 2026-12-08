@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../utils/wallet_icon_helper.dart';
 import '../../../theme/app_theme.dart';
 import 'package:finoteku/theme/ph_icons.dart';
@@ -28,11 +29,13 @@ import '../../../utils/keyboard.dart';
 class AddEditTransactionScreen extends ConsumerStatefulWidget {
   final Transaction? initialTransaction;
   final transfer_model.Transfer? initialTransfer;
+  final Wallet? wallet; // new transaction from a wallet's page: start on that wallet
 
   const AddEditTransactionScreen({
     super.key,
     this.initialTransaction,
     this.initialTransfer,
+    this.wallet,
   }) : assert(
          (initialTransaction != null) ^ (initialTransfer != null) ||
              (initialTransaction == null && initialTransfer == null),
@@ -61,6 +64,7 @@ class _AddEditTransactionScreenState
   @override
   void initState() {
     super.initState();
+    _selectedWallet = widget.wallet;
 
     // If editing existing transaction, populate fields
     if (widget.initialTransaction != null) {
@@ -657,6 +661,7 @@ class _AddEditTransactionScreenState
         await repo.createTransaction(user.id, request);
       }
 
+      HapticFeedback.lightImpact();
       // Refresh transactions list and wallet balances
       refreshTransactionProviders(ref);
       ref.invalidate(transactionsProvider(user.id));

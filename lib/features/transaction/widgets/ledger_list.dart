@@ -49,7 +49,7 @@ List<LedgerItem> ledgerItems(List<LedgerEntry> entries) {
 /// shortcut: a wallet's opening balance or a manual balance edit is not a ledger entry,
 /// so days before it show today's offset; add those as entries if it ever matters.
 Map<DateTime, double> dayBalances(List<LedgerEntry> entries, List<Wallet> wallets, String? walletId) {
-  final scope = walletId != null ? {walletId} : {for (final w in wallets) if (!w.isHidden) w.id};
+  final scope = walletId != null ? {walletId} : {for (final w in wallets) if (w.inTotal) w.id};
   final net = <DateTime, double>{};
   for (final e in entries) {
     if (!scope.contains(e.walletId)) continue;

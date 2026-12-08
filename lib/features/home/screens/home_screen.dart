@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../top_spending.dart';
+import '../../../models/category.dart';
+import '../../subscription/widgets/due_subscriptions_card.dart';
 import 'package:finoteku/features/budget/widgets/budget_summary_card.dart';
 import 'package:finoteku/widgets/icon_tile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +17,9 @@ import '../../../models/ledger_entry.dart';
 import '../../../models/wallet.dart';
 import '../../../services/supabase_service.dart';
 import '../../../theme/app_theme.dart';
+import '../../../theme/theme_provider.dart';
+import '../../../routes/app_routes.dart';
+import '../../wallet/wallet_style.dart';
 import '../../../widgets/amount_text.dart';
 import '../../../widgets/inline_error.dart';
 import '../../../widgets/user_avatar_widget.dart';
@@ -75,25 +82,36 @@ class HomeScreen extends ConsumerWidget {
       walletsAsync: walletsAsync,
       selectedWalletId: selectedWalletId,
       monthEntries: ledgerAsync.value?.where((e) => !e.date.isBefore(monthStart)).toList(),
+      categories: categoriesAsync.value ?? const [],
     );
 
     Widget body;
     if (ledgerAsync.hasError || categoriesAsync.hasError) {
       body = ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [header, InlineError(onRetry: refresh)],
+        children: [
+          header,
+          InlineError(onRetry: refresh),
+        ],
       );
     } else if (!ledgerAsync.hasValue || !categoriesAsync.hasValue) {
       body = ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [header, const SizedBox(height: 48), const Center(child: CircularProgressIndicator())],
+        children: [
+          header,
+          const SizedBox(height: 48),
+          const Center(child: CircularProgressIndicator()),
+        ],
       );
     } else {
       final entries = ledgerAsync.value!.take(_maxRows).toList();
       body = entries.isEmpty
           ? ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: [header, _EmptyActivity(onAdd: addTransaction)],
+              children: [
+                header,
+                _EmptyActivity(onAdd: addTransaction),
+              ],
             )
           : LedgerList(
               entries: entries,
@@ -108,7 +126,10 @@ class HomeScreen extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(ref.tr(context, 'recent_transactions'), style: Theme.of(context).textTheme.titleMedium),
+                        child: Text(
+                          ref.tr(context, 'recent_transactions'),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
                       TextButton(onPressed: () => context.go('/transaction'), child: Text(ref.tr(context, 'see_all'))),
                     ],
@@ -119,7 +140,10 @@ class HomeScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      body: SafeArea(bottom: false, child: RefreshIndicator(onRefresh: refresh, child: body)),
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(onRefresh: refresh, child: body),
+      ),
     );
   }
 }
@@ -130,8 +154,10 @@ class _HomeHeader extends ConsumerWidget {
   final AsyncValue<List<Wallet>> walletsAsync;
   final String? selectedWalletId;
   final List<LedgerEntry>? monthEntries;
+  final List<Category> categories;
 
   const _HomeHeader({
+    required this.categories,
     required this.user,
     required this.wallets,
     required this.walletsAsync,
@@ -148,11 +174,23 @@ class _HomeHeader extends ConsumerWidget {
     final fullName = (user?.userMetadata?['full_name'] as String?)?.trim() ?? '';
     final firstName = fullName.split(RegExp(r'\s+')).first;
     final selected = wallets.where((w) => w.id == selectedWalletId).firstOrNull;
-    // hidden wallets are not part of "all wallets" (same as the wallet screen)
-    final balance = selected?.balance ?? wallets.where((w) => !w.isHidden).fold<double>(0, (s, w) => s + w.balance);
+    // hidden wallets and credit cards are not part of "all wallets"; card bills show apart
+    final balance = selected?.balance ?? wallets.where((w) => w.inTotal).fold<double>(0, (s, w) => s + w.balance);
+    final owed = selected != null ? 0.0 : wallets.where((w) => !w.isHidden).fold<double>(0, (s, w) => s + w.owed);
 
-    final scheme = theme.colorScheme;
-    final onCard = scheme.onPrimary.withValues(alpha: 0.8);
+    // white on the saturated accent in both themes, like the wallet cards
+    const onCardStrong = Colors.white;
+    final onCard = onCardStrong.withValues(alpha: 0.8);
+    // one wallet picked: the card takes that wallet's colour, like pulling it out
+    final accent = selected != null ? walletColorOf(selected) : ref.watch(accentProvider).light;
+    final behind = wallets.where((w) => !w.isHidden && w.isMoney && w.id != selected?.id).take(2).toList();
+    void flip(int step) {
+      final deck = <String?>[null, ...wallets.where((w) => !w.isHidden && w.isMoney).map((w) => w.id)];
+      final next = deck[(deck.indexOf(selectedWalletId) + step) % deck.length];
+      HapticFeedback.selectionClick();
+      final n = ref.read(selectedHomeWalletProvider.notifier);
+      next == null ? n.clear() : n.select(next);
+    }
 
     double sum(bool income) => (monthEntries ?? const <LedgerEntry>[])
         .where((e) => e.transferId == null && (e.signedAmount >= 0) == income)
@@ -170,7 +208,10 @@ class _HomeHeader extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      [ref.tr(context, greetingKey(DateTime.now().hour)), if (firstName.isNotEmpty) firstName].join(', '),
+                      [
+                        ref.tr(context, greetingKey(DateTime.now().hour)),
+                        if (firstName.isNotEmpty) firstName,
+                      ].join(', '),
                       style: theme.textTheme.titleLarge,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -198,76 +239,170 @@ class _HomeHeader extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
           // The balance card is the one block in full accent colour: the number the app is about.
-          Material(
-            color: scheme.primary,
-            borderRadius: BorderRadius.circular(AppTheme.rBlock),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // wallet scope of the number below
-                  InkWell(
-                    borderRadius: BorderRadius.circular(AppTheme.rControl),
-                    onTap: wallets.isEmpty
-                        ? null
-                        : () async {
-                            final pick = await showWalletPicker(
-                              context,
-                              wallets: wallets.where((w) => !w.isHidden).toList(),
-                              selectedId: selectedWalletId,
-                            );
-                            if (pick == null) return;
-                            final n = ref.read(selectedHomeWalletProvider.notifier);
-                            pick.walletId == null ? n.clear() : n.select(pick.walletId);
-                          },
+          // It is drawn like a card with the wallets peeking out behind it (tap: the wallets).
+          GestureDetector(
+            // swipe sideways to flip through Total and each wallet, like a deck of cards
+            onHorizontalDragEnd: (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v.abs() > 200) flip(v < 0 ? 1 : -1);
+            },
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              transitionBuilder: (c, a) => FadeTransition(
+                opacity: a,
+                child: ScaleTransition(scale: Tween(begin: 0.95, end: 1.0).animate(a), child: c),
+              ),
+              child: KeyedSubtree(
+                key: ValueKey(selectedWalletId),
+                child: Material(
+                  elevation: 3,
+                  clipBehavior: Clip.antiAlias,
+                  borderRadius: BorderRadius.circular(AppTheme.rBlock),
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [accent, Color.lerp(accent, Colors.black, 0.4)!],
+                      ),
+                    ),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      padding: const EdgeInsets.fromLTRB(12, 10, 8, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(PhRegular.wallet, size: 18, color: onCard),
-                          const SizedBox(width: 6),
-                          Text(
-                            selected?.name ?? ref.tr(context, 'total_balance'),
-                            style: theme.textTheme.titleSmall?.copyWith(color: onCard),
+                          // wallet scope of the number below
+                          InkWell(
+                            borderRadius: BorderRadius.circular(AppTheme.rControl),
+                            onTap: wallets.isEmpty
+                                ? null
+                                : () async {
+                                    final pick = await showWalletPicker(
+                                      context,
+                                      wallets: wallets.where((w) => !w.isHidden && w.isMoney).toList(),
+                                      selectedId: selectedWalletId,
+                                    );
+                                    if (pick == null) return;
+                                    final n = ref.read(selectedHomeWalletProvider.notifier);
+                                    pick.walletId == null ? n.clear() : n.select(pick.walletId);
+                                  },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(PhRegular.wallet, size: 18, color: onCard),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    selected?.name ?? ref.tr(context, 'total_balance'),
+                                    style: theme.textTheme.titleSmall?.copyWith(color: onCard),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(PhRegular.caretDown, size: 16, color: onCard),
+                                ],
+                              ),
+                            ),
                           ),
-                          const SizedBox(width: 4),
-                          Icon(PhRegular.caretDown, size: 16, color: onCard),
+                          Row(
+                            children: [
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: walletsAsync.isLoading && wallets.isEmpty
+                                    ? SizedBox(
+                                        height: 44,
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: LinearProgressIndicator(color: onCardStrong),
+                                        ),
+                                      )
+                                    : // rolls to the new number when a save changes it
+                                      TweenAnimationBuilder<double>(
+                                        tween: Tween(end: balance),
+                                        duration: const Duration(milliseconds: 700),
+                                        curve: Curves.easeOutCubic,
+                                        builder: (_, v, _) => AmountText(
+                                          v.roundToDouble(),
+                                          hidden: !visible,
+                                          style: theme.textTheme.displaySmall?.copyWith(color: onCardStrong),
+                                        ),
+                                      ),
+                              ),
+                              IconButton(
+                                tooltip: ref.tr(context, visible ? 'hide_balance' : 'show_balance'),
+                                onPressed: () => ref.read(balanceVisibilityProvider.notifier).toggle(),
+                                icon: Icon(visible ? PhRegular.eye : PhRegular.eyeSlash, color: onCard),
+                              ),
+                            ],
+                          ),
+                          if (owed > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4, top: 2),
+                              child: Row(
+                                children: [
+                                  Icon(PhRegular.creditCard, size: 16, color: onCard),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${ref.tr(context, 'wallet_owed_total')} ',
+                                    style: theme.textTheme.bodySmall?.copyWith(color: onCard),
+                                  ),
+                                  AmountText(
+                                    owed,
+                                    hidden: !visible,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: onCardStrong,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ),
                   ),
-                  Row(
-                    children: [
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: walletsAsync.isLoading && wallets.isEmpty
-                            ? SizedBox(height: 44, child: Align(alignment: Alignment.centerLeft, child: LinearProgressIndicator(color: scheme.onPrimary)))
-                            : AmountText(balance, hidden: !visible, style: theme.textTheme.displaySmall?.copyWith(color: scheme.onPrimary)),
-                      ),
-                      IconButton(
-                        tooltip: ref.tr(context, visible ? 'hide_balance' : 'show_balance'),
-                        onPressed: () => ref.read(balanceVisibilityProvider.notifier).toggle(),
-                        icon: Icon(visible ? PhRegular.eye : PhRegular.eyeSlash, color: onCard),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ),
           ),
+          for (final (i, w) in behind.indexed)
+            GestureDetector(
+              onTap: () => context.push(AppRoutes.manageWallets),
+              child: Container(
+                height: 8 - i * 2,
+                margin: EdgeInsets.symmetric(horizontal: 14.0 + i * 12),
+                decoration: BoxDecoration(
+                  color: Color.lerp(walletColorOf(w), Colors.black, 0.25 + i * 0.15),
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
+                ),
+              ),
+            ),
           if (monthEntries != null) ...[
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _MonthStat(label: ref.tr(context, 'income'), amount: sum(true), income: true, hidden: !visible)),
+                Expanded(
+                  child: _MonthStat(
+                    label: ref.tr(context, 'income'),
+                    amount: sum(true),
+                    income: true,
+                    hidden: !visible,
+                  ),
+                ),
                 const SizedBox(width: 12),
-                Expanded(child: _MonthStat(label: ref.tr(context, 'expense'), amount: sum(false), income: false, hidden: !visible)),
+                Expanded(
+                  child: _MonthStat(
+                    label: ref.tr(context, 'expense'),
+                    amount: sum(false),
+                    income: false,
+                    hidden: !visible,
+                  ),
+                ),
               ],
             ),
           ],
+          if (monthEntries != null) _TopSpending(top: topSpending(monthEntries!, categories), hidden: !visible),
           if (user != null) ...[
+            DueSubscriptionsCard(userId: user!.id),
             const SizedBox(height: 12),
             BudgetSummaryCard(userId: user!.id),
           ],
@@ -318,6 +453,91 @@ class _MonthStat extends ConsumerWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// This month's biggest expense categories: one stacked bar and a legend with shares.
+class _TopSpending extends ConsumerWidget {
+  final List<SpendShare> top;
+  final bool hidden;
+  const _TopSpending({required this.top, required this.hidden});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (top.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final muted = context.colors.muted;
+    final hue = context.colors.expense;
+    const alphas = [1.0, 0.62, 0.36];
+    final rest = 1 - top.fold<double>(0, (s, t) => s + t.share);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.go('/reports'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(ref.tr(context, 'top_spending_title'), style: theme.textTheme.labelLarge?.copyWith(color: muted)),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: SizedBox(
+                    height: 8,
+                    child: Row(
+                      children: [
+                        for (final (i, t) in top.indexed)
+                          Expanded(
+                            flex: (t.share * 1000).round().clamp(1, 1000),
+                            child: Container(color: hue.withValues(alpha: alphas[i])),
+                          ),
+                        if (rest > 0.001)
+                          Expanded(
+                            flex: (rest * 1000).round().clamp(1, 1000),
+                            child: Container(color: muted.withValues(alpha: 0.2)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final (i, t) in top.indexed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: hue.withValues(alpha: alphas[i]),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        Text(
+                          '${(t.share * 100).round()}%',
+                          style: theme.textTheme.bodySmall?.copyWith(color: muted, fontFeatures: tabularFigures),
+                        ),
+                        const SizedBox(width: 10),
+                        AmountText(
+                          t.amount,
+                          hidden: hidden,
+                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

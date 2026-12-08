@@ -23,9 +23,7 @@ class WalletService {
       // Handle empty result
       if (response.isEmpty) return [];
 
-      return (response as List)
-          .map((item) => Wallet.fromJson(_convertFromSupabase(item)))
-          .toList();
+      return (response as List).map((item) => Wallet.fromJson(item)).toList();
     } catch (e, st) {
       AppLogger.e('fetch wallets failed', error: e, stackTrace: st);
       throw mapException(e, st);
@@ -37,14 +35,9 @@ class WalletService {
     if (userId == null) return null;
 
     try {
-      final response = await _supabase
-          .from('wallets')
-          .select('*')
-          .eq('id', walletId)
-          .eq('user_id', userId)
-          .single();
+      final response = await _supabase.from('wallets').select('*').eq('id', walletId).eq('user_id', userId).single();
 
-      return Wallet.fromJson(_convertFromSupabase(response));
+      return Wallet.fromJson(response);
     } catch (e, st) {
       final msg = e.toString();
       if (msg.contains('No rows') || msg.contains('0 rows')) {
@@ -55,10 +48,7 @@ class WalletService {
     }
   }
 
-  Future<Wallet> createWallet(
-    String userId,
-    CreateWalletRequest request,
-  ) async {
+  Future<Wallet> createWallet(String userId, CreateWalletRequest request) async {
     try {
       final data = {
         'user_id': userId,
@@ -67,26 +57,19 @@ class WalletService {
         'currency': request.currency,
         'icon': request.icon,
         'is_hidden': false,
+        ...request.details.toJson(),
       };
 
-      final response = await _supabase
-          .from('wallets')
-          .insert(data)
-          .select()
-          .single();
+      final response = await _supabase.from('wallets').insert(data).select().single();
 
-      return Wallet.fromJson(_convertFromSupabase(response));
+      return Wallet.fromJson(response);
     } catch (e, st) {
       AppLogger.e('create wallet failed', error: e, stackTrace: st);
       throw mapException(e, st);
     }
   }
 
-  Future<Wallet> updateWallet(
-    String walletId,
-    String userId,
-    UpdateWalletRequest request,
-  ) async {
+  Future<Wallet> updateWallet(String walletId, String userId, UpdateWalletRequest request) async {
     final existing = await getWalletById(walletId, userId: userId);
     if (existing == null) throw NotFoundFailure('Wallet tidak ditemukan');
     if (existing.userId != userId) throw PermissionFailure('Tidak berhak');
@@ -98,6 +81,7 @@ class WalletService {
       if (request.currency != null) data['currency'] = request.currency;
       if (request.icon != null) data['icon'] = request.icon;
       if (request.isHidden != null) data['is_hidden'] = request.isHidden;
+      if (request.details != null) data.addAll(request.details!.toJson());
 
       if (data.isEmpty) {
         throw Exception('No data to update');
@@ -111,7 +95,7 @@ class WalletService {
           .select()
           .single();
 
-      return Wallet.fromJson(_convertFromSupabase(response));
+      return Wallet.fromJson(response);
     } catch (e, st) {
       AppLogger.e('update wallet failed', error: e, stackTrace: st);
       throw mapException(e, st);
@@ -120,11 +104,7 @@ class WalletService {
 
   Future<void> deleteWallet(String walletId, String userId) async {
     try {
-      await _supabase
-          .from('wallets')
-          .delete()
-          .eq('id', walletId)
-          .eq('user_id', userId);
+      await _supabase.from('wallets').delete().eq('id', walletId).eq('user_id', userId);
     } catch (e, st) {
       AppLogger.e('delete wallet failed', error: e, stackTrace: st);
       throw mapException(e, st);
@@ -132,21 +112,6 @@ class WalletService {
   }
 
   // Legacy offline sync methods removed.
-
-  // Convert dari format Supabase ke format aplikasi
-  Map<String, dynamic> _convertFromSupabase(Map<String, dynamic> data) {
-    return {
-      'id': data['id'],
-      'user_id': data['user_id'],
-      'name': data['name'],
-      'balance': data['balance'],
-      'currency': data['currency'],
-      'icon': data['icon'],
-      'is_hidden': data['is_hidden'],
-      'created_at': data['created_at'],
-      'updated_at': data['updated_at'],
-    };
-  }
 }
 
 // Provider untuk WalletService

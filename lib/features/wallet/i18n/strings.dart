@@ -4,12 +4,22 @@ typedef StrMap = Map<String, String>;
 final StrMap walletStringsEn = {
   // Section & headings
   'manage_wallets': 'Manage Wallets',
+  'wallet_quick_add': 'Record',
+  'wallet_balance_30d': 'Balance, last 30 days',
+  'wallet_bill_30d': 'Bill, last 30 days',
+  'wallet_recurring': 'Recurring costs',
+  'wallet_admin_hint': 'Monthly admin fee? Add it here: you get a reminder the day before and record it with one tap.',
+  'wallet_recurring_hint': 'Subscriptions and bills paid from this wallet show here, with a reminder before each one.',
+  'wallet_admin_name': 'Admin fee',
+  'wallet_history': 'History',
+  'wallet_no_history': 'No transactions in this wallet yet.',
+  'wallet_view_list': 'Show as list',
+  'wallet_view_stack': 'Show as stack',
   'manage_wallets_sub': 'Add, edit, or delete your wallets',
 
   // Empty state
   'wallet_no_wallets_title': 'No Wallets Yet',
-  'wallet_no_wallets_sub':
-      'Create your first wallet to start\nmanaging your finances',
+  'wallet_no_wallets_sub': 'Create your first wallet to start\nmanaging your finances',
 
   // Errors
   'wallet_loading_error': 'Error loading wallets',
@@ -65,18 +75,53 @@ final StrMap walletStringsEn = {
 
   // Generic
   'close': 'Close',
+  // Card look, type, credit card, target
+  'wallet_type_label': 'Type',
+  'wallet_type_cash': 'Cash',
+  'wallet_type_bank': 'Bank',
+  'wallet_type_ewallet': 'E-wallet',
+  'wallet_type_credit': 'Credit card',
+  'wallet_type_debt': 'Debt & loan',
+  'wallet_color_label': 'Card colour',
+  'wallet_color_auto': 'Auto',
+  'wallet_bill': 'Bill',
+  'wallet_limit_left': 'Limit left',
+  'wallet_due_on': 'due on the {d}th',
+  'wallet_credit_limit': 'Credit limit',
+  'wallet_statement_day': 'Statement day',
+  'wallet_due_day': 'Due day',
+  'wallet_day_invalid': '1–31',
+  'wallet_target': 'Savings target',
+  'wallet_target_amount': 'Target amount',
+  'wallet_target_date': 'Reach by (optional)',
+  'wallet_target_reached': 'Target reached 🎉',
+  'wallet_target_left': '{x} to go',
+  'wallet_target_per_month': '{x}/month',
+  'wallet_owed_total': 'Credit card bills',
 };
 
 /// Wallet feature strings (Indonesian)
 final StrMap walletStringsId = {
   // Section & headings
   'manage_wallets': 'Kelola Dompet',
+  'wallet_quick_add': 'Catat',
+  'wallet_balance_30d': 'Saldo 30 hari terakhir',
+  'wallet_bill_30d': 'Tagihan 30 hari terakhir',
+  'wallet_recurring': 'Biaya rutin',
+  'wallet_admin_hint':
+      'Ada biaya admin bulanan? Tambahkan di sini: kamu diingatkan sehari sebelumnya dan mencatatnya cukup sekali ketuk.',
+  'wallet_recurring_hint':
+      'Langganan dan tagihan yang dibayar dari dompet ini muncul di sini, dengan pengingat sebelum jatuh tempo.',
+  'wallet_admin_name': 'Biaya admin',
+  'wallet_history': 'Riwayat',
+  'wallet_no_history': 'Belum ada transaksi di dompet ini.',
+  'wallet_view_list': 'Tampilkan sebagai daftar',
+  'wallet_view_stack': 'Tampilkan bertumpuk',
   'manage_wallets_sub': 'Tambah, ubah, atau hapus dompet Anda',
 
   // Empty state
   'wallet_no_wallets_title': 'Belum Ada Dompet',
-  'wallet_no_wallets_sub':
-      'Buat dompet pertama Anda untuk mulai\nmengelola keuangan',
+  'wallet_no_wallets_sub': 'Buat dompet pertama Anda untuk mulai\nmengelola keuangan',
 
   // Errors
   'wallet_loading_error': 'Gagal memuat dompet',
@@ -132,4 +177,27 @@ final StrMap walletStringsId = {
 
   // Generic
   'close': 'Tutup',
+  // Tampilan kartu, jenis, kartu kredit, target
+  'wallet_type_label': 'Jenis',
+  'wallet_type_cash': 'Tunai',
+  'wallet_type_bank': 'Bank',
+  'wallet_type_ewallet': 'E-wallet',
+  'wallet_type_credit': 'Kartu kredit',
+  'wallet_type_debt': 'Utang-piutang',
+  'wallet_color_label': 'Warna kartu',
+  'wallet_color_auto': 'Otomatis',
+  'wallet_bill': 'Tagihan',
+  'wallet_limit_left': 'Sisa limit',
+  'wallet_due_on': 'jatuh tempo tgl {d}',
+  'wallet_credit_limit': 'Limit kartu',
+  'wallet_statement_day': 'Tgl cetak tagihan',
+  'wallet_due_day': 'Tgl jatuh tempo',
+  'wallet_day_invalid': '1–31',
+  'wallet_target': 'Target tabungan',
+  'wallet_target_amount': 'Jumlah target',
+  'wallet_target_date': 'Tercapai pada (opsional)',
+  'wallet_target_reached': 'Target tercapai 🎉',
+  'wallet_target_left': '{x} lagi',
+  'wallet_target_per_month': '{x}/bulan',
+  'wallet_owed_total': 'Tagihan kartu kredit',
 };

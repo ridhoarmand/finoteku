@@ -92,7 +92,7 @@ class _WalletSelectionScreenState extends ConsumerState<WalletSelectionScreen> {
         }
 
         // Sort all wallets by updatedAt (newest first)
-        final allWalletsSorted = allWallets.toList()
+        final allWalletsSorted = allWallets.where((w) => w.isMoney).toList()
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
         // Filter berdasarkan toggle hidden

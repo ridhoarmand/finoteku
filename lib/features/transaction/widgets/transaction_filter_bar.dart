@@ -46,13 +46,6 @@ class TransactionFilterBar extends ConsumerWidget {
         clearTooltip: clear(tr('tx_kind')),
       ),
       FilterChipButton(
-        label: category?.name ?? tr('tx_category_any'),
-        active: category != null,
-        onTap: () => _pickCategory(context, ref, f),
-        onClear: () => n.update((x) => x.copyWith(categoryId: null)),
-        clearTooltip: clear(tr('tx_category_any')),
-      ),
-      FilterChipButton(
         label: wallet?.name ?? tr('tx_wallet_any'),
         active: wallet != null,
         onTap: () async {
@@ -61,6 +54,13 @@ class TransactionFilterBar extends ConsumerWidget {
         },
         onClear: () => n.update((x) => x.copyWith(walletId: null)),
         clearTooltip: clear(tr('tx_wallet_any')),
+      ),
+      FilterChipButton(
+        label: category?.name ?? tr('tx_category_any'),
+        active: category != null,
+        onTap: () => _pickCategory(context, ref, f),
+        onClear: () => n.update((x) => x.copyWith(categoryId: null)),
+        clearTooltip: clear(tr('tx_category_any')),
       ),
       if (f.activeCount > 1) TextButton(onPressed: n.reset, child: Text(tr('reset'))),
     ];
