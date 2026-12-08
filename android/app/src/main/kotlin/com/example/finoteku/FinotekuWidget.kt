@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.net.Uri
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
@@ -53,8 +52,8 @@ class FinotekuWidget : HomeWidgetProvider() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColorStateList(viewId, "setTextColor", colorRes)
                 else setTextColor(viewId, context.getColor(colorRes))
 
-            setOnClickPendingIntent(R.id.widget_root, launch(context, null, 0))
-            setOnClickPendingIntent(R.id.widget_add, launch(context, Uri.parse("finoteku://add"), 1))
+            setOnClickPendingIntent(R.id.widget_root, launch(context, MainActivity::class.java, 0))
+            setOnClickPendingIntent(R.id.widget_add, launch(context, AddFromWidgetActivity::class.java, 1))
             setOnClickPendingIntent(R.id.widget_eye, toggle(context))
             setImageViewResource(R.id.widget_eye, if (hidden) R.drawable.ic_widget_eye_off else R.drawable.ic_widget_eye)
             setTextViewText(R.id.widget_add, "+ " + label("w_add", "Catat"))
@@ -115,19 +114,11 @@ class FinotekuWidget : HomeWidgetProvider() {
             }
         }
 
-    /** Opens MainActivity; with [uri], home_widget hands it to Flutter (widgetClicked). */
-    private fun launch(context: Context, uri: Uri?, requestCode: Int): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            if (uri != null) {
-                action = "es.antonborri.home_widget.action.LAUNCH"
-                data = uri
-            }
-        }
-        return PendingIntent.getActivity(
-            context, requestCode, intent,
+    private fun launch(context: Context, activity: Class<*>, requestCode: Int): PendingIntent =
+        PendingIntent.getActivity(
+            context, requestCode, Intent(context, activity),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
 
     /** The eye: a broadcast back to this provider, handled in [onReceive]. */
     private fun toggle(context: Context): PendingIntent = PendingIntent.getBroadcast(

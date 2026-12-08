@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/widgets.dart' show ValueNotifier, WidgetsBinding;
+import 'package:flutter/widgets.dart' show AppLifecycleListener, ValueNotifier, WidgetsBinding;
 import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
 
@@ -47,7 +47,7 @@ WidgetSnapshot widgetSnapshot({
   ];
   final dates = [...month, ...latest].map((e) => e.date);
   return (
-    balance: wallets.where((w) => !w.isHidden).fold<double>(0, (s, w) => s + w.balance),
+    balance: wallets.where((w) => w.inTotal).fold<double>(0, (s, w) => s + w.balance),
     monthIncome: sum(true),
     monthExpense: sum(false),
     recent: recent,
@@ -59,10 +59,9 @@ WidgetSnapshot widgetSnapshot({
 /// The widget keeps its own show/hide-amounts switch, so real numbers are always sent.
 class HomeWidgetService {
   static const _provider = 'id.ridhoarmand.finoteku.FinotekuWidget';
-  static const addUri = 'finoteku://add';
   static final _day = DateFormat('yyyy-MM-dd');
   static String? _lastPushed;
-  static StreamSubscription<Uri?>? _clicks;
+  static AppLifecycleListener? _lifecycle;
 
   static bool get _android => !kIsWeb && Platform.isAndroid;
 
@@ -124,18 +123,28 @@ class HomeWidgetService {
   static final _wantsAdd = ValueNotifier(false);
   static bool _addListener = false;
 
-  /// Call once in main(), before runApp, so no "+ Catat" tap is missed.
+  /// Call once in main(), before runApp, so no "+ Catat" tap is missed: checks now
+  /// (cold start) and whenever the app comes back to the front (warm).
   static void start() {
-    if (!_android || _clicks != null) return;
-    void handle(Uri? uri) {
-      if (uri?.toString() == addUri) _wantsAdd.value = true;
-    }
-
-    _clicks = HomeWidget.widgetClicked.listen(handle);
-    HomeWidget.initiallyLaunchedFromHomeWidget().then(handle).catchError((Object e) {
-      AppLogger.e('home widget launch check failed', error: e);
-    });
+    if (!_android || _lifecycle != null) return;
+    _lifecycle = AppLifecycleListener(onResume: _checkAdd);
+    _checkAdd();
   }
+
+  /// AddFromWidgetActivity.kt stores the time of a "+ Catat" tap. Only a tap from just
+  /// now opens the form; an older one (the app was killed before handling it) is dropped.
+  static Future<void> _checkAdd() async {
+    try {
+      final at = await HomeWidget.getWidgetData<int>(_addKey);
+      if (at == null) return;
+      await HomeWidget.saveWidgetData<int>(_addKey, null);
+      if (DateTime.now().millisecondsSinceEpoch - at < 30000) _wantsAdd.value = true;
+    } catch (e) {
+      AppLogger.e('home widget add check failed', error: e);
+    }
+  }
+
+  static const _addKey = 'add_requested_at';
 
   /// Runs [openAdd] for each pending "+ Catat" tap, now and later. Call where the app can
   /// navigate (signed in, router ready). Once per process.

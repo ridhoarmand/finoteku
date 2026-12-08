@@ -35,10 +35,8 @@
                  the Android process has started. This theme is visible to the user
                  while the Flutter UI initializes. After that, this theme continues
                  to determine the Window background behind the Flutter UI. -->
-            <!-- Links opening this activity are handled in Dart (Supabase auth via app_links,
-                 the widget's finoteku://add via home_widget). Flutter's own deep linking would
-                 also hand them to GoRouter, which sent finoteku://add to "/" (splash, then
-                 Beranda) on top of the add form. -->
+            <!-- Links opening this activity are handled in Dart (Supabase auth via app_links).
+                 Flutter's own deep linking would also hand them to GoRouter. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <meta-data
               android:name="io.flutter.embedding.android.NormalTheme"
@@ -47,11 +45,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-
-            <!-- Home-screen widget "+ Catat": home_widget passes the URI to Flutter -->
-            <intent-filter>
-                <action android:name="es.antonborri.home_widget.action.LAUNCH" />
             </intent-filter>
 
             <!-- Deep link for Supabase email confirmation / magic link -->
@@ -63,6 +56,16 @@
             </intent-filter>
         </activity>
         
+        <!-- Widget "+ Catat": notes the tap and opens MainActivity (AddFromWidgetActivity.kt).
+             Own task, no window, not in recents. -->
+        <activity
+            android:name=".AddFromWidgetActivity"
+            android:exported="false"
+            android:taskAffinity="id.ridhoarmand.finoteku.widget"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- Home-screen widget (FinotekuWidget.kt) -->
         <receiver android:name=".FinotekuWidget" android:exported="true">
             <intent-filter>
