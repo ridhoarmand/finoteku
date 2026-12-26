@@ -50,6 +50,30 @@ class AppUpdateService {
     }
   }
 
+  /// Latest release from the public GitHub Releases API (CI publishes it from a v* tag).
+  Future<AppRelease?> _latest({required bool notif}) async {
+    final response = await http
+        .get(
+          Uri.parse('https://api.github.com/repos/ridhoarmand/finoteku/releases/latest'),
+          headers: {'Accept': 'application/vnd.github.v3+json'},
+        )
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode != 200) return null;
+    return AppRelease.fromGitHubJson(jsonDecode(response.body), abis: await _supportedAbis(), notif: notif);
+  }
+
+  /// The latest "+ notif" APK, or the normal one, to switch between them; null when the
+  /// release has none for this phone.
+  Future<String?> apkUrl({required bool notif}) async {
+    try {
+      final url = (await _latest(notif: notif))?.downloadUrl;
+      return url != null && url.endsWith('.apk') && url.endsWith('-notif.apk') == notif ? url : null;
+    } catch (e) {
+      debugPrint('[AppUpdateService] GitHub check failed: $e');
+      return null;
+    }
+  }
+
   /// Check GitHub Releases for a newer version.
   Future<AppUpdateInfo> checkForUpdate() async {
     String currentVersionStr = '0.0.0';
@@ -60,20 +84,9 @@ class AppUpdateService {
       currentBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
     } catch (_) {}
 
-    // Latest release from the public GitHub Releases API (CI publishes it from a v* tag).
     try {
-      final response = await http
-          .get(
-            Uri.parse(
-              'https://api.github.com/repos/ridhoarmand/finoteku/releases/latest',
-            ),
-            headers: {'Accept': 'application/vnd.github.v3+json'},
-          )
-          .timeout(const Duration(seconds: 5));
-
-      if (response.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(response.body);
-        final release = AppRelease.fromGitHubJson(data, abis: await _supportedAbis());
+      final release = await _latest(notif: hasNotifReader);
+      if (release != null) {
         final isNewer = isNewerRelease(
           release.tagName,
           release.buildNumber,

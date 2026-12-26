@@ -136,6 +136,13 @@ jobs:
         run: |
           flutter build apk --release --dart-define-from-file=.env
           flutter build apk --release --split-per-abi --dart-define-from-file=.env
+          # "+ notif" variant, set aside before the names clash with the normal APKs
+          OUT=build/app/outputs/flutter-apk
+          mkdir normal && mv $OUT/app-*release.apk normal/
+          FINOTEKU_NOTIF=1 flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 \
+            --dart-define-from-file=.env --dart-define=NOTIF_READER=true
+          for abi in arm64-v8a armeabi-v7a; do mv $OUT/app-$abi-release.apk $OUT/app-$abi-notif-release.apk; done
+          mv normal/*.apk $OUT/
 
       - name: Verify signature and baked-in config
         env:
@@ -147,8 +154,20 @@ jobs:
             CERT=$("$APKSIGNER" verify --print-certs "$apk" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
             [ "$CERT" = "$RELEASE_CERT_SHA256" ] || { echo "::error::$apk signed with $CERT, expected release cert"; exit 1; }
           done
-          unzip -p build/app/outputs/flutter-apk/app-arm64-v8a-release.apk lib/arm64-v8a/libapp.so | grep -qaF "$SUPABASE_URL" \
-            || { echo "::error::Supabase URL is not compiled into the APK"; exit 1; }
+          for apk in app-arm64-v8a-release app-arm64-v8a-notif-release; do
+            unzip -p build/app/outputs/flutter-apk/$apk.apk lib/arm64-v8a/libapp.so | grep -qaF "$SUPABASE_URL" \
+              || { echo "::error::Supabase URL is not compiled into $apk"; exit 1; }
+          done
+          # the normal APK must never carry the permissions Play Protect may block
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+          for apk in build/app/outputs/flutter-apk/app-*release.apk; do
+            N=$("$AAPT" dump xmltree --file AndroidManifest.xml "$apk" \
+              | grep -cE 'BIND_NOTIFICATION_LISTENER_SERVICE|SYSTEM_ALERT_WINDOW' || true)
+            case "$apk" in
+              *-notif-release.apk) [ "$N" -ge 2 ] || { echo "::error::$apk lacks the notification reader"; exit 1; } ;;
+              *) [ "$N" -eq 0 ] || { echo "::error::$apk declares notification or overlay access"; exit 1; } ;;
+            esac
+          done
           echo "All APKs carry the release certificate and the Supabase config."
 
       - name: Prepare APK Asset Names
@@ -161,6 +180,9 @@ jobs:
           cp app-armeabi-v7a-release.apk finoteku-${TAG}-armeabi-v7a.apk
           cp app-x86_64-release.apk finoteku-${TAG}-x86_64.apk
           cp app-release.apk finoteku-${TAG}-universal.apk
+          # installed apps match "-<abi>.apk" or "universal": keep "-notif" last and never add a universal one
+          cp app-arm64-v8a-notif-release.apk finoteku-${TAG}-arm64-v8a-notif.apk
+          cp app-armeabi-v7a-notif-release.apk finoteku-${TAG}-armeabi-v7a-notif.apk
 
       # Reached only when the build and every check passed. The push to master fails, and
       # nothing is released, if master moved during the build: just run the release again.

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../features/notif_reader/notif_offer.dart';
+import '../features/notif_reader/notif_reader_screen.dart';
 import '../features/subscription/screens/subscriptions_screen.dart';
 import '../features/debt/screens/debts_screen.dart';
 import 'package:finoteku/theme/ph_icons.dart';
@@ -251,6 +253,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => const FAQScreen(),
               ),
               GoRoute(
+                path: 'notif-reader',
+                builder: (context, state) => const NotifReaderScreen(),
+              ),
+              GoRoute(
                 path: 'bot-settings',
                 builder: (context, state) => const BotSettingsScreen(),
               ),
@@ -305,13 +311,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final userId = state.uri.queryParameters['userId'] ?? '';
           final title = state.uri.queryParameters['title'] ?? 'Select Category';
-          return CategorySelectionScreen(userId: userId, title: title);
+          return CategorySelectionScreen(
+            userId: userId,
+            title: title,
+            income: state.uri.queryParameters['income'] == '1',
+          );
         },
       ),
       // Add transaction route
       GoRoute(
         path: '/transaction/add',
-        builder: (context, state) => const AddEditTransactionScreen(),
+        builder: (context, state) => AddEditTransactionScreen(
+          offer: state.extra is NotifOffer ? state.extra! as NotifOffer : null,
+        ),
       ),
     ],
     errorBuilder: (context, state) => Consumer(

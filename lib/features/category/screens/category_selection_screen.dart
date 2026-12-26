@@ -15,12 +15,14 @@ class CategorySelectionScreen extends ConsumerStatefulWidget {
   final String userId;
   final Category? selectedCategory;
   final String title;
+  final bool income; // open on the income tab
 
   const CategorySelectionScreen({
     super.key,
     required this.userId,
     this.selectedCategory,
     this.title = 'Select Category',
+    this.income = false,
   });
 
   @override
@@ -36,7 +38,7 @@ class _CategorySelectionScreenState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 2, vsync: this, initialIndex: widget.income ? 1 : 0);
   }
 
   @override

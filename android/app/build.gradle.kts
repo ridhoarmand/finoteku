@@ -75,6 +75,15 @@ android {
     }
 }
 
+// "+ notif" variant (FINOTEKU_NOTIF=1): adds the notification reader and overlay to the
+// manifest. They are left out of the normal APK because Play Protect may block a sideloaded
+// app for merely declaring them, used or not. Pair with --dart-define=NOTIF_READER=true.
+if (System.getenv("FINOTEKU_NOTIF") == "1") {
+    androidComponents.onVariants { variant ->
+        variant.sources.manifests.addStaticManifestFile("src/notif/AndroidManifest.xml")
+    }
+}
+
 // Kotlin JVM target matches Java 17 (kotlinOptions inside android {} is gone in Kotlin 2.4)
 kotlin {
     compilerOptions {
@@ -88,4 +97,5 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    testImplementation("junit:junit:4.13.2")
 }

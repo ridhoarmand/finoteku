@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+/// True in the "+ notif" APK, the one that can read bank notifications
+/// (android/app/build.gradle.kts, FINOTEKU_NOTIF).
+const hasNotifReader = bool.fromEnvironment('NOTIF_READER');
+
 /// Model representing an App Release for In-App Update
 @immutable
 class AppRelease {
@@ -24,7 +28,11 @@ class AppRelease {
   });
 
   /// Parse a GitHub Releases API response.
-  factory AppRelease.fromGitHubJson(Map<String, dynamic> json, {List<String> abis = const []}) {
+  factory AppRelease.fromGitHubJson(
+    Map<String, dynamic> json, {
+    List<String> abis = const [],
+    bool notif = hasNotifReader,
+  }) {
     final tagName = (json['tag_name'] as String?) ?? '';
     final title = (json['name'] as String?) ?? tagName;
     final body =
@@ -43,6 +51,8 @@ class AppRelease {
     // phone's preference order; else the universal one; else the release page
     String? pick(String part) => apks.entries.where((e) => e.key.contains(part)).firstOrNull?.value;
     final downloadUrl =
+        // the "+ notif" APK updates to its own kind (finoteku-vX-<abi>-notif.apk)
+        (notif ? abis.map((abi) => pick('-${abi.toLowerCase()}-notif.apk')).nonNulls.firstOrNull : null) ??
         abis.map((abi) => pick('-${abi.toLowerCase()}.apk')).nonNulls.firstOrNull ??
         pick('universal') ??
         (json['html_url'] as String?) ??

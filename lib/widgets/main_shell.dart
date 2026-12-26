@@ -195,11 +195,12 @@ void _syncHomeWidget(BuildContext context, WidgetRef ref) {
     ref.listen(subscriptionsProvider(userId), (_, _) => remind());
     ref.listen(walletsProvider(userId), (_, _) => remind());
   }
-  HomeWidgetService.listenForAdd(() => rootNavigatorKey.currentContext?.push('/transaction/add'));
+  HomeWidgetService.listenForAdd((offer) => rootNavigatorKey.currentContext?.push('/transaction/add', extra: offer));
 }
 
 const _widgetLabels = [
   'w_balance', 'w_income', 'w_expense', 'w_month', 'w_empty', 'w_add',
+  'nr_title', 'nr_out', 'nr_in', 'nr_ask', 'nr_record', 'nr_ignore', // notification offers
   'w_last', 'w_last_today', 'w_last_yesterday', 'w_last_days', 'w_last_never',
 ];
 
