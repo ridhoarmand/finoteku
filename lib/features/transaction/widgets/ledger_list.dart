@@ -113,7 +113,7 @@ class LedgerList extends ConsumerWidget {
         // transfers move money between own wallets: not part of the day's net
         final net = items.where((it) => !it.isTransfer).fold<double>(0, (s, it) => s + it.entry.signedAmount);
         return Padding(
-          padding: const EdgeInsets.only(top: 20),
+          padding: const EdgeInsets.only(top: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

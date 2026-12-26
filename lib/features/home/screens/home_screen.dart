@@ -132,7 +132,15 @@ class HomeScreen extends ConsumerWidget {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
-                      TextButton(onPressed: () => context.go('/transaction'), child: Text(ref.tr(context, 'see_all'))),
+                      TextButton(
+                        // shorter than the default 48, which pushes the dates away from the title
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => context.go('/transaction'),
+                        child: Text(ref.tr(context, 'see_all')),
+                      ),
                     ],
                   ),
                 ],
