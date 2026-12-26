@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../top_spending.dart';
 import '../../../models/category.dart';
 import '../../subscription/widgets/due_subscriptions_card.dart';
+import 'package:finoteku/features/budget/providers/budget_providers.dart';
 import 'package:finoteku/features/budget/widgets/budget_summary_card.dart';
 import 'package:finoteku/widgets/icon_tile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,7 @@ import '../../transaction/widgets/ledger_list.dart';
 import '../../wallet/providers/wallet_providers.dart';
 import '../../wallet/widgets/wallet_picker_sheet.dart';
 import '../providers/home_providers.dart';
+import '../widgets/swipe_cards.dart';
 
 /// Greeting by local hour: pagi 04-10, siang 11-14, sore 15-17, malam otherwise.
 String greetingKey(int hour) => switch (hour) {
@@ -122,7 +124,6 @@ class HomeScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   header,
-                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -195,6 +196,14 @@ class _HomeHeader extends ConsumerWidget {
     double sum(bool income) => (monthEntries ?? const <LedgerEntry>[])
         .where((e) => e.transferId == null && (e.signedAmount >= 0) == income)
         .fold<double>(0, (s, e) => s + e.amount);
+
+    // only cards with something to show, so no swipe lands on an empty page
+    final top = topSpending(monthEntries ?? const [], categories);
+    final hasBudget = user != null && ref.watch(budgetMonthProvider(budgetKey(user!.id, DateTime.now()))).value != null;
+    final summaries = [
+      if (top.isNotEmpty) _TopSpending(top: top, hidden: !visible),
+      if (hasBudget) BudgetSummaryCard(userId: user!.id),
+    ];
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -400,13 +409,9 @@ class _HomeHeader extends ConsumerWidget {
               ],
             ),
           ],
-          if (monthEntries != null) _TopSpending(top: topSpending(monthEntries!, categories), hidden: !visible),
-          if (user != null) ...[
-            DueSubscriptionsCard(userId: user!.id),
-            const SizedBox(height: 12),
-            BudgetSummaryCard(userId: user!.id),
-          ],
-          const SizedBox(height: 8),
+          if (user != null) DueSubscriptionsCard(userId: user!.id),
+          if (summaries.isNotEmpty) ...[const SizedBox(height: 12), SwipeCards(children: summaries)],
+          const SizedBox(height: 4),
         ],
       ),
     );
@@ -467,76 +472,72 @@ class _TopSpending extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (top.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final muted = context.colors.muted;
     final hue = context.colors.expense;
     const alphas = [1.0, 0.62, 0.36];
     final rest = 1 - top.fold<double>(0, (s, t) => s + t.share);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => context.go('/reports'),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(ref.tr(context, 'top_spending_title'), style: theme.textTheme.labelLarge?.copyWith(color: muted)),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: SizedBox(
-                    height: 8,
-                    child: Row(
-                      children: [
-                        for (final (i, t) in top.indexed)
-                          Expanded(
-                            flex: (t.share * 1000).round().clamp(1, 1000),
-                            child: Container(color: hue.withValues(alpha: alphas[i])),
-                          ),
-                        if (rest > 0.001)
-                          Expanded(
-                            flex: (rest * 1000).round().clamp(1, 1000),
-                            child: Container(color: muted.withValues(alpha: 0.2)),
-                          ),
-                      ],
-                    ),
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.go('/reports'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(ref.tr(context, 'top_spending_title'), style: theme.textTheme.labelLarge?.copyWith(color: muted)),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 8,
+                  child: Row(
+                    children: [
+                      for (final (i, t) in top.indexed)
+                        Expanded(
+                          flex: (t.share * 1000).round().clamp(1, 1000),
+                          child: Container(color: hue.withValues(alpha: alphas[i])),
+                        ),
+                      if (rest > 0.001)
+                        Expanded(
+                          flex: (rest * 1000).round().clamp(1, 1000),
+                          child: Container(color: muted.withValues(alpha: 0.2)),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                for (final (i, t) in top.indexed)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: hue.withValues(alpha: alphas[i]),
-                            shape: BoxShape.circle,
-                          ),
+              ),
+              const SizedBox(height: 10),
+              for (final (i, t) in top.indexed)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: hue.withValues(alpha: alphas[i]),
+                          shape: BoxShape.circle,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        Text(
-                          '${(t.share * 100).round()}%',
-                          style: theme.textTheme.bodySmall?.copyWith(color: muted, fontFeatures: tabularFigures),
-                        ),
-                        const SizedBox(width: 10),
-                        AmountText(
-                          t.amount,
-                          hidden: hidden,
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      Text(
+                        '${(t.share * 100).round()}%',
+                        style: theme.textTheme.bodySmall?.copyWith(color: muted, fontFeatures: tabularFigures),
+                      ),
+                      const SizedBox(width: 10),
+                      AmountText(
+                        t.amount,
+                        hidden: hidden,
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),

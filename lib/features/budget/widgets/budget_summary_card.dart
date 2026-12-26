@@ -38,11 +38,16 @@ class BudgetSummaryCard extends ConsumerWidget {
     if (m.isEmpty) {
       return Card(
         clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          leading: Icon(PhRegular.piggyBank, color: theme.colorScheme.primary),
-          title: Text(ref.tr(context, 'budget_setup_cta')),
-          trailing: Icon(PhRegular.caretRight, size: 16, color: muted),
+        child: InkWell(
           onTap: () => _open(context, ref),
+          // centred: next to a taller card on Beranda it is stretched to that height
+          child: Center(
+            child: ListTile(
+              leading: Icon(PhRegular.piggyBank, color: theme.colorScheme.primary),
+              title: Text(ref.tr(context, 'budget_setup_cta')),
+              trailing: Icon(PhRegular.caretRight, size: 16, color: muted),
+            ),
+          ),
         ),
       );
     }
