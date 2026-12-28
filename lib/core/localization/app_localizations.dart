@@ -12,7 +12,7 @@ import '../../features/account/i18n/strings.dart' as account_i18n;
 import '../../features/report/i18n/strings.dart' as reports_i18n;
 import '../../features/onboarding/i18n/strings.dart' as onboarding_i18n;
 import '../i18n/strings.dart' as core_i18n;
-import '../../features/bot/i18n/strings.dart' as bot_i18n;
+import '../../features/assistant/i18n/strings.dart' as assistant_i18n;
 import '../../features/notification/i18n/strings.dart' as notification_i18n;
 import '../../features/budget/i18n/strings.dart' as budget_i18n;
 import '../../features/subscription/i18n/strings.dart' as subscription_i18n;
@@ -34,7 +34,7 @@ final Map<String, StrMap> _strings = {
     ...account_i18n.accountStringsEn,
     ...reports_i18n.reportStringsEn,
     ...onboarding_i18n.onboardingStringsEn,
-    ...bot_i18n.botStringsEn,
+    ...assistant_i18n.assistantStringsEn,
     ...notification_i18n.notificationStringsEn,
     ...budget_i18n.budgetStringsEn,
     ...subscription_i18n.subscriptionStringsEn,
@@ -53,7 +53,7 @@ final Map<String, StrMap> _strings = {
     ...account_i18n.accountStringsId,
     ...reports_i18n.reportStringsId,
     ...onboarding_i18n.onboardingStringsId,
-    ...bot_i18n.botStringsId,
+    ...assistant_i18n.assistantStringsId,
     ...notification_i18n.notificationStringsId,
     ...budget_i18n.budgetStringsId,
     ...subscription_i18n.subscriptionStringsId,

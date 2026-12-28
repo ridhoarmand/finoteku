@@ -16,10 +16,10 @@ class PreferencesSettingsWidget extends ConsumerWidget {
       title: t('preferences'),
       children: [
         SettingsTileWidget(
-          icon: PhRegular.telegramLogo,
-          title: 'Chat Bot',
-          subtitle: 'Catat via WhatsApp/Telegram',
-          onTap: () => context.push('/account/bot-settings'),
+          icon: PhRegular.chatCircle,
+          title: t('ai_title'),
+          subtitle: t('ai_sub'),
+          onTap: () => context.push('/account/assistant'),
         ),
         SettingsTileWidget(
           icon: PhRegular.palette,

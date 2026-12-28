@@ -34,7 +34,7 @@ import '../features/category/screens/add_edit_category_screen.dart';
 import '../models/category.dart';
 import '../features/transaction/screens/wallet_selection_screen.dart';
 import '../features/transaction/screens/add_edit_transaction_screen.dart';
-import '../features/bot/bot_settings_screen.dart';
+import '../features/assistant/assistant_screen.dart';
 import '../widgets/main_shell.dart';
 import '../core/localization/app_localizations.dart';
 
@@ -257,8 +257,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => const NotifReaderScreen(),
               ),
               GoRoute(
-                path: 'bot-settings',
-                builder: (context, state) => const BotSettingsScreen(),
+                path: 'assistant',
+                builder: (context, state) => const AssistantScreen(),
               ),
             ],
           ),
@@ -378,7 +378,7 @@ class AppRoutes {
   static const String themeSettings = '/account/theme-settings';
   static const String notifications = '/account/notifications';
   static const String helpFAQ = '/account/help-faq';
-  static const String botSettings = '/account/bot-settings';
+  static const String assistant = '/account/assistant';
   static const String manageWallets = '/wallets/manage';
   static const String subscriptions = '/subscriptions';
   static const String debts = '/debts';

@@ -16,11 +16,10 @@ edge function bot) ada di repo ini.
 - **Laporan** per minggu/bulan/tahun: total, perbandingan dengan periode lalu, donut per kategori,
   filter per dompet.
 - **Anggaran** bulanan per kategori dan batas total, dengan peringatan di 80% dan 100%.
-- **Bot Telegram/WhatsApp**: `kopi 15k`, `gaji 5jt mandiri`, `makan 20k, parkir 5k kemarin`, foto
-  struk, voice note. Dibaca dengan aturan dan riwayat user; LLM hanya untuk bagian yang ragu dan
-  bisa dimatikan.
 - **Lewat asisten AI (MCP)**: catat, cari, dan ringkas keuangan dari Muse (juga di WhatsApp) atau
-  Claude. Model milik asisten yang memahami chat, jadi tidak perlu LLM sendiri.
+  Claude. Model milik asisten yang memahami chat, jadi tidak perlu LLM sendiri. Kategori dan dompet
+  mengikuti kebiasaan dari riwayat, ditambah aturan yang ditulis di Akun → Asisten AI.
+- **Utang-piutang** per orang: cukup uang keluar atau uang masuk, siapa yang berutang dihitung sendiri.
 - Update di dalam aplikasi (Android) dari GitHub Releases, tema terang/gelap, Bahasa Indonesia dan
   Inggris.
 
@@ -54,7 +53,10 @@ Konfigurasi dibaca saat kompilasi, jadi setiap `flutter run` / `flutter build` b
 
 Tes: `flutter analyze` dan `flutter test`.
 
-### 3. Bot (opsional)
+### 3. Bot Telegram/WhatsApp (lama)
+
+Digantikan oleh asisten AI (bagian 4). Aplikasi tidak lagi punya tombol untuk menghubungkan bot; function-nya
+masih berjalan untuk akun yang sudah terhubung.
 
 Butuh [Supabase CLI](https://supabase.com/docs/guides/cli). Tes bot: `bun test supabase/functions/finoteku-agent`.
 
@@ -66,9 +68,6 @@ supabase functions deploy telegram-bot --no-verify-jwt
 curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" -H "Content-Type: application/json" \
   -d '{"url":"https://<PROJECT_REF>.supabase.co/functions/v1/telegram-bot","secret_token":"<TELEGRAM_WEBHOOK_SECRET>"}'
 ```
-
-Lalu set `TELEGRAM_BOT_USERNAME` (dan `WA_BOT_NUMBER` untuk WhatsApp) di `.env` aplikasi, supaya
-tombol "hubungkan bot" membuka bot milikmu.
 
 | Secret edge function | Fungsi |
 | --- | --- |
@@ -108,7 +107,7 @@ Data yang ditanyakan akan terbaca oleh penyedia asistennya.
    - **Authentication → OAuth Server**: aktifkan, nyalakan **Allow Dynamic OAuth Apps**, isi
      Authorization Path `/oauth/consent`, lalu Save changes.
 
-Akses dicabut dari **Authentication → OAuth Apps**. Aplikasi yang terhubung tidak bisa menghapus akun.
+Akses dicabut dari aplikasi Finoteku: Akun → Asisten AI → Putuskan. Asisten yang terhubung tidak bisa menghapus akun.
 
 ## Mengubah database
 

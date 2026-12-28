@@ -53,31 +53,6 @@ class AgentTrainingService {
     return AgentTraining.fromJson(response);
   }
 
-  /// Add few-shot chat example
-  Future<AgentTraining> addFewShotExample({
-    required String sampleInput,
-    required Map<String, dynamic> expectedOutput,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    final data = {
-      'user_id': userId,
-      'training_type': 'few_shot_example',
-      'sample_input': sampleInput,
-      'expected_output': expectedOutput,
-      'is_active': true,
-    };
-
-    final response = await _supabase
-        .from('agent_training')
-        .insert(data)
-        .select()
-        .single();
-
-    return AgentTraining.fromJson(response);
-  }
-
   /// Toggle active state of a training item
   Future<void> toggleActive(String id, bool isActive) async {
     await _supabase
