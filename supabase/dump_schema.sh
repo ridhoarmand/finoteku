@@ -20,7 +20,10 @@ trap 'rm -f "$out"' EXIT
   echo "-- Fresh project: run this whole file once in the Supabase SQL editor."
   echo
   # newer pg_dump adds \restrict lines; they are psql-only and break the SQL editor
-  pg 'pg_dump "$PGURL" --schema-only --schema=public --no-owner --quote-all-identifiers' | sed -E '/^\\(un)?restrict /d'
+  # a new project already has schema public, and its postgres role may not act for supabase_admin
+  pg 'pg_dump "$PGURL" --schema-only --schema=public --no-owner --quote-all-identifiers' | sed -E '/^\\(un)?restrict /d
+    s/^CREATE SCHEMA "public";/CREATE SCHEMA IF NOT EXISTS "public";/
+    /^ALTER DEFAULT PRIVILEGES FOR ROLE "supabase_admin" /d'
   echo
   echo "-- ---------------------------------------------------------------------------"
   echo "-- Outside the public schema"
