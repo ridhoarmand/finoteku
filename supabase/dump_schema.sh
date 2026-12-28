@@ -25,12 +25,14 @@ trap 'rm -f "$out"' EXIT
   echo "-- ---------------------------------------------------------------------------"
   echo "-- Outside the public schema"
   echo "-- ---------------------------------------------------------------------------"
-  pg 'psql "$PGURL" -At -v ON_ERROR_STOP=1' <<'SQL'
+  pg 'psql "$PGURL" -qAt -v ON_ERROR_STOP=1' <<'SQL'
+-- pg_dump's output empties search_path, so names below must print schema-qualified
+SET search_path = '';
 SELECT '-- triggers on auth.users';
 SELECT format('DROP TRIGGER IF EXISTS %I ON auth.users;', tgname) || E'\n' || pg_get_triggerdef(oid) || ';'
   FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND NOT tgisinternal ORDER BY tgname;
 SELECT '-- storage buckets';
-SELECT format('INSERT INTO storage.buckets (id, name, public) VALUES (%L, %L, %s) ON CONFLICT (id) DO NOTHING;', id, name, public)
+SELECT format('INSERT INTO storage.buckets (id, name, public) VALUES (%L, %L, %L) ON CONFLICT (id) DO NOTHING;', id, name, public)
   FROM storage.buckets ORDER BY id;
 SELECT '-- storage policies';
 SELECT format('DROP POLICY IF EXISTS %I ON storage.objects;', policyname) || E'\n' ||
