@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<!-- Filled in by .github/workflows/pages.yml. Both values are public. -->
+<meta name="supabase-url" content="__SUPABASE_URL__">
+<meta name="supabase-key" content="__SUPABASE_PUBLISHABLE_KEY__">
+<title>Hubungkan aplikasi ke Finoteku</title>
+<link rel="icon" href="../icon.png">
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
+  integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+<style>
+  /* Palette and radii follow lib/theme/app_theme.dart. */
+  :root {
+    --bg: #f6f5f2; --surface: #fff; --text: #1c1b19; --muted: #64605a; --line: #e4e1da; --field: #8c877e;
+    --primary: #1f56c9; --on-primary: #fff; --error: #be3a2f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131211; --surface: #1b1a18; --text: #f2f0eb; --muted: #a9a49a; --line: #2e2c28; --field: #79746a;
+      --primary: #8eb0ff; --on-primary: #0f1e40; --error: #ff7b6e;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px;
+    background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif;
+  }
+  main {
+    width: 100%; max-width: 420px; padding: 28px 24px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 16px;
+  }
+  h1 { margin: 20px 0 8px; font-size: 24px; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
+  h1:focus { outline: none; }
+  p { margin: 0 0 16px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .error { color: var(--error); }
+  label { display: block; margin-bottom: 16px; font-weight: 600; font-size: 14px; }
+  input {
+    display: block; width: 100%; min-height: 48px; margin-top: 6px; padding: 0 14px; font: inherit; font-size: 16px;
+    color: var(--text); background: var(--bg); border: 1px solid var(--field); border-radius: 10px;
+  }
+  dl { margin: 20px 0; border-block: 1px solid var(--line); }
+  dl div { padding: 12px 0; }
+  dl div + div { border-top: 1px solid var(--line); }
+  dt { color: var(--muted); font-size: 14px; }
+  dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+  button {
+    flex: 1 1 140px; min-height: 48px; padding: 0 16px; font: inherit; font-weight: 600; cursor: pointer;
+    border: 1px solid var(--primary); border-radius: 10px; background: var(--primary); color: var(--on-primary);
+  }
+  button.secondary { background: transparent; border-color: var(--field); color: var(--text); }
+  button:hover { text-decoration: underline; }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .6; cursor: not-allowed; text-decoration: none; transform: none; }
+  :is(button, input):focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="../icon.png" width="48" height="48" alt="Finoteku">
+
+  <section id="message">
+    <h1 tabindex="-1">Memuat permintaan</h1>
+    <p>Sebentar, halaman sedang disiapkan.</p>
+    <noscript><p class="error">Halaman ini membutuhkan JavaScript. Aktifkan JavaScript, lalu muat ulang.</p></noscript>
+  </section>
+
+  <form id="login" hidden>
+    <h1 tabindex="-1">Masuk ke Finoteku</h1>
+    <p>Sebuah aplikasi ingin terhubung ke akun Anda. Masuk untuk melihat aplikasi mana yang meminta.</p>
+    <label>Email <input name="email" type="email" autocomplete="username" required></label>
+    <label>Kata sandi <input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions"><button>Masuk</button></div>
+    <p class="muted" style="margin: 16px 0 0">Lupa kata sandi? Atur ulang dari aplikasi Finoteku.</p>
+  </form>
+
+  <form id="consent" hidden>
+    <h1 tabindex="-1">Izinkan <span id="client"></span> mengakses Finoteku?</h1>
+    <p>Aplikasi ini akan bisa melihat, menambah, mengubah, dan menghapus data keuangan di akun Anda.</p>
+    <dl>
+      <div><dt>Akun Anda</dt><dd id="account"></dd></div>
+      <div><dt>Akses dikirim ke</dt><dd id="target"></dd></div>
+    </dl>
+    <p class="muted">Izinkan hanya kalau Anda sendiri yang baru saja memulainya dan mengenali alamat di atas. Nama aplikasi bisa ditiru, alamatnya tidak.</p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button value="deny" class="secondary">Tolak</button>
+      <button value="approve">Izinkan akses</button>
+    </div>
+  </form>
+</main>
+
+<script>
+addEventListener('DOMContentLoaded', () => {
+  const $ = (id) => document.getElementById(id);
+  const meta = (name) => document.querySelector(`meta[name="${name}"]`).content;
+
+  function show(id) {
+    for (const view of ['message', 'login', 'consent']) $(view).hidden = view !== id;
+    $(id).querySelector('h1').focus();
+  }
+  function message(title, body) {
+    $('message').querySelector('h1').textContent = title;
+    $('message').querySelector('p').textContent = body;
+    show('message');
+  }
+  function fail(form, text) {
+    const el = form.querySelector('.error');
+    el.textContent = text;
+    el.hidden = !text;
+  }
+  /** Runs one submit at a time, with the buttons off until it settles. */
+  function onSubmit(form, action) {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const buttons = form.querySelectorAll('button');
+      fail(form, '');
+      buttons.forEach((b) => (b.disabled = true));
+      try {
+        await action(event);
+      } catch {
+        fail(form, 'Tidak bisa terhubung ke server. Periksa internet Anda, lalu coba lagi.');
+      }
+      buttons.forEach((b) => (b.disabled = false));
+    });
+  }
+
+  // GitHub Pages cannot send frame-ancestors, so refuse to be framed here (clickjacking).
+  if (window.top !== window.self) return message('Buka di tab sendiri', 'Halaman ini tidak bisa dipakai di dalam halaman lain.');
+
+  const authorizationId = new URLSearchParams(location.search).get('authorization_id');
+  if (!authorizationId) return message('Tidak ada permintaan', 'Halaman ini dibuka dari aplikasi AI saat Anda menghubungkannya ke Finoteku. Mulai dari sana.');
+  if (!window.supabase) return message('Halaman gagal dimuat', 'Periksa internet Anda, lalu muat ulang halaman ini.');
+
+  // The session lives in this tab's memory only.
+  const { auth } = supabase.createClient(meta('supabase-url'), meta('supabase-key'), {
+    auth: { persistSession: false, detectSessionInUrl: false },
+  });
+  const isNetworkError = (error) => error.name === 'AuthRetryableFetchError';
+  const leaving = () => message('Mengalihkan', 'Anda akan kembali ke aplikasi tadi. Setelah itu halaman ini boleh ditutup.');
+  const expired = () => message('Permintaan sudah tidak berlaku', 'Ulangi menghubungkan Finoteku dari aplikasi AI Anda.');
+
+  onSubmit($('login'), async () => {
+    const form = $('login');
+    const { error } = await auth.signInWithPassword({ email: form.email.value.trim(), password: form.password.value });
+    if (error) {
+      if (isNetworkError(error)) throw error;
+      return fail(form, {
+        invalid_credentials: 'Email atau kata sandi salah.',
+        email_not_confirmed: 'Email ini belum dikonfirmasi. Buka tautan di email pendaftaran Anda dulu.',
+        over_request_rate_limit: 'Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.',
+      }[error.code] ?? 'Gagal masuk. Coba lagi.');
+    }
+    form.password.value = '';
+
+    const { data, error: detailsError } = await auth.oauth.getAuthorizationDetails(authorizationId);
+    if (detailsError) {
+      if (isNetworkError(detailsError)) throw detailsError;
+      return expired();
+    }
+    if (!('authorization_id' in data)) { // this account already allowed this app
+      leaving();
+      return location.assign(data.redirect_url);
+    }
+    // The client picks its own name, so it only ever goes in as text.
+    $('client').textContent = data.client.name || 'aplikasi tanpa nama';
+    $('account').textContent = data.user.email;
+    $('target').textContent = new URL(data.redirect_uri).host;
+    show('consent');
+  });
+
+  onSubmit($('consent'), async (event) => {
+    const approve = event.submitter?.value === 'approve';
+    // On success the library itself sends the browser back to the app.
+    const { error } = await (approve ? auth.oauth.approveAuthorization(authorizationId) : auth.oauth.denyAuthorization(authorizationId));
+    if (!error) return leaving();
+    if (isNetworkError(error)) throw error;
+    expired();
+  });
+
+  show('login');
+});
+</script>
+</body>
+</html>
