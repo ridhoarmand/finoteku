@@ -18,13 +18,36 @@ import '../../wallet/widgets/wallet_card.dart';
 import '../debt_service.dart';
 import 'debt_form_screen.dart';
 
-Future<void> _openForm(BuildContext context, DebtMove move, {Wallet? person, OldDebtTx? old}) =>
+Future<void> _openForm(BuildContext context, {required bool out, Wallet? person, OldDebtTx? old}) =>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (_) => DebtFormScreen(move: move, person: person, old: old),
+        builder: (_) => DebtFormScreen(out: out, person: person, old: old),
       ),
     );
+
+/// Money out to a person, or in from them. That is all there is to choose.
+class _MoveButtons extends StatelessWidget {
+  final String Function(String) tr;
+  final Wallet? person;
+  const _MoveButtons(this.tr, {this.person});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final out in [true, false]) ...[
+        if (!out) const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.tonalIcon(
+            onPressed: () => _openForm(context, out: out, person: person),
+            icon: Icon(out ? PhRegular.arrowUpRight : PhRegular.arrowDownLeft, size: 18),
+            label: Text(tr(out ? 'debt_out' : 'debt_in')),
+          ),
+        ),
+      ],
+    ],
+  );
+}
 
 /// Utang-piutang: who owes me and whom I owe, each person's remainder and due date,
 /// and old "Utang/Piutang" transactions still to be moved to a person.
@@ -85,25 +108,7 @@ class DebtsScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => _openForm(context, DebtMove.lend),
-                          icon: const Icon(PhRegular.arrowUpRight, size: 18),
-                          label: Text(tr('debt_lend')),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _openForm(context, DebtMove.borrow),
-                          icon: const Icon(PhRegular.arrowDownLeft, size: 18),
-                          label: Text(tr('debt_borrow')),
-                        ),
-                      ),
-                    ],
-                  ),
+                  _MoveButtons(tr),
                   const SizedBox(height: 20),
                   if (people.isEmpty)
                     Padding(
@@ -198,7 +203,7 @@ class DebtsScreen extends ConsumerWidget {
                                   ),
                                   TextButton(
                                     onPressed: () =>
-                                        _openForm(context, t.expense ? DebtMove.lend : DebtMove.borrow, old: t),
+                                        _openForm(context, out: t.expense, old: t),
                                     child: Text(tr('debt_move_old_short')),
                                   ),
                                 ],
@@ -215,7 +220,7 @@ class DebtsScreen extends ConsumerWidget {
   }
 }
 
-/// One person: what is left, settle buttons, due date, and everything that moved.
+/// One person: what is left, money out/in, due date, and everything that moved.
 class DebtPersonScreen extends ConsumerWidget {
   final String userId;
   final String personId;
@@ -246,26 +251,7 @@ class DebtPersonScreen extends ConsumerWidget {
       children: [
         const SizedBox(height: 8),
         WalletCard(wallet: p, onAction: action),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                // the usual next step first: they pay me, or I pay them
-                onPressed: () => _openForm(context, p.balance < 0 ? DebtMove.pay : DebtMove.receive, person: p),
-                icon: const Icon(PhRegular.checkCircle, size: 18),
-                label: Text(tr(p.balance < 0 ? 'debt_pay' : 'debt_receive')),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => _openForm(context, p.balance < 0 ? DebtMove.borrow : DebtMove.lend, person: p),
-                icon: const Icon(PhBold.plus, size: 18),
-                label: Text(tr(p.balance < 0 ? 'debt_borrow_more' : 'debt_lend_more')),
-              ),
-            ),
-          ],
-        ),
+        _MoveButtons(tr, person: p),
         if (p.dueDate != null && p.balance != 0)
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 4),

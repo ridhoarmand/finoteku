@@ -1,8 +1,16 @@
 import 'package:finoteku/features/debt/debt_service.dart';
+import 'package:finoteku/features/debt/screens/debt_form_screen.dart';
 import 'package:finoteku/features/subscription/bill_reminders.dart';
+import 'package:finoteku/features/wallet/providers/wallet_providers.dart';
 import 'package:finoteku/models/category.dart';
 import 'package:finoteku/models/wallet.dart';
+import 'package:finoteku/services/supabase_service.dart';
+import 'package:finoteku/theme/app_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 final _t = DateTime(2026);
 Wallet person(String name, double balance, {DateTime? due}) => Wallet(
@@ -22,10 +30,6 @@ void main() {
     expect(p.inTotal, isFalse);
     expect(p.isMoney, isFalse);
     expect(p.owed, 0); // not a credit card bill
-  });
-
-  test('money direction: lend and pay back go out, borrow and receive come in', () {
-    expect(DebtMove.values.where((m) => m.out), [DebtMove.lend, DebtMove.pay]);
   });
 
   test('open debts first (soonest due, then biggest), settled last by name', () {
@@ -65,5 +69,46 @@ void main() {
     expect(r, hasLength(1));
     expect(r.single.at, DateTime(2026, 12, 19, 9));
     expect(r.single.title, 'debt_reminder_owed_me');
+  });
+
+  testWidgets('form: only money out or in, and it says who owes whom afterwards', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final budi = person('Budi', 100000);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWith(
+            (_) => Stream.value(
+              const User(id: 'u', appMetadata: {}, userMetadata: {}, aud: '', createdAt: '2026-01-01T00:00:00Z'),
+            ),
+          ),
+          walletsProvider('u').overrideWith((_) async => [budi]),
+        ],
+        child: MaterialApp(theme: AppTheme.light(), home: const DebtFormScreen(out: false)),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.byType(ChoiceChip), findsNothing);
+
+    Future<void> amount(String v) async {
+      await t.enterText(find.byType(EditableText).at(1), v);
+      await t.pumpAndSettle();
+    }
+
+    Finder after(String state) => find.textContaining('After this: $state');
+    await amount('30000');
+    expect(after('You owe'), findsOneWidget); // someone new: money in is a debt of mine
+    await t.enterText(find.byType(EditableText).first, 'budi'); // an existing person, whatever the case
+    await t.pumpAndSettle();
+    expect(find.textContaining('70.000'), findsOneWidget);
+    expect(after('Owes you'), findsOneWidget);
+    await amount('100000');
+    expect(after('Settled'), findsOneWidget);
+    await amount('150000'); // paid too much
+    expect(after('You owe'), findsOneWidget);
+    await t.tap(find.text('Money out'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('250.000'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

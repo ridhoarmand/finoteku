@@ -7,20 +7,22 @@ import 'package:intl/intl.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../models/wallet.dart';
 import '../../../services/supabase_service.dart';
+import '../../../theme/app_theme.dart';
 import '../../../theme/ph_icons.dart';
 import '../../../utils/currency_formatter.dart';
 import '../../../utils/keyboard.dart';
 import '../../transaction/widgets/amount_section.dart';
 import '../../wallet/providers/wallet_providers.dart';
+import '../../wallet/widgets/wallet_card.dart' show debtStateKey;
 import '../debt_service.dart';
 
-/// Lend, borrow, or settle with a person (new or existing). With [old], moves an old
+/// Money to or from a person (new or existing). With [old], moves an old
 /// "Utang/Piutang" transaction to a person: amount, wallet and date come from it.
 class DebtFormScreen extends ConsumerStatefulWidget {
-  final DebtMove move;
+  final bool out;
   final Wallet? person;
   final OldDebtTx? old;
-  const DebtFormScreen({super.key, required this.move, this.person, this.old});
+  const DebtFormScreen({super.key, required this.out, this.person, this.old});
 
   @override
   ConsumerState<DebtFormScreen> createState() => _DebtFormScreenState();
@@ -32,7 +34,7 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
   final _amount = TextEditingController();
   final _amountFocus = FocusNode();
   final _notes = TextEditingController();
-  late DebtMove _move = widget.move;
+  late bool _out = widget.out;
   late DateTime _date;
   DateTime? _due;
   String? _walletId;
@@ -61,7 +63,11 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
   }
 
   void _unfocus() => FocusManager.instance.primaryFocus?.unfocus();
-  bool get _opens => _move == DebtMove.lend || _move == DebtMove.borrow;
+
+  Wallet? _person(List<Wallet> people) {
+    final name = _nameField?.text.trim().toLowerCase() ?? '';
+    return widget.person ?? people.where((p) => p.name.toLowerCase() == name).firstOrNull;
+  }
 
   Future<void> _pickWallet(String userId) async {
     _unfocus();
@@ -94,15 +100,15 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
     setState(() => _saving = true);
     try {
       final wallets = ref.read(walletRepositoryProvider);
-      final name = widget.person?.name ?? _nameField?.text.trim() ?? '';
-      var person = widget.person ?? people.where((p) => p.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+      var person = _person(people);
       final details = WalletDetails(type: WalletType.debt, dueDate: _due);
       if (person == null) {
         person = await wallets.createWallet(
           userId,
-          CreateWalletRequest(name: name, initialBalance: 0, details: details),
+          CreateWalletRequest(name: _nameField!.text.trim(), initialBalance: 0, details: details),
         );
-      } else if (_opens && _due != person.dueDate) {
+      } else if (_due != widget.person?.dueDate) {
+        // only when changed here: a typed name may match someone who already has a due date
         await wallets.updateWallet(person.id, userId, UpdateWalletRequest(details: details));
       }
       await ref
@@ -111,7 +117,7 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
             personId: person.id,
             walletId: _walletId!,
             amount: CurrencyFormatter.parse(_amount.text) ?? 0,
-            move: _move,
+            out: _out,
             date: _date,
             notes: _notes.text.trim(),
             fromTransaction: widget.old?.id,
@@ -138,32 +144,28 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
     final wallet = all.where((w) => w.id == _walletId).firstOrNull;
     final locale = Localizations.localeOf(context).toLanguageTag();
     final day = DateFormat('EEEE, d MMMM y', locale);
-    // moving an old transaction keeps its direction: an expense went out
-    final moves = widget.old == null
-        ? DebtMove.values
-        : DebtMove.values.where((m) => m.out == widget.old!.expense).toList();
+    final before = _person(people)?.balance ?? 0;
 
     return Scaffold(
-      appBar: AppBar(title: Text(tr(widget.old == null ? 'debt_${_move.name}' : 'debt_move_old'))),
+      appBar: AppBar(title: Text(tr(widget.old == null ? 'debt_title' : 'debt_move_old'))),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final m in moves)
-                  ChoiceChip(
-                    label: Text(tr('debt_${m.name}')),
-                    selected: _move == m,
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() => _move = m),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
+            // moving an old transaction keeps its direction
+            if (widget.old == null) ...[
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: true, label: Text(tr('debt_out')), icon: const Icon(PhRegular.arrowUpRight)),
+                  ButtonSegment(value: false, label: Text(tr('debt_in')), icon: const Icon(PhRegular.arrowDownLeft)),
+                ],
+                selected: {_out},
+                onSelectionChanged: (s) => setState(() => _out = s.first),
+              ),
+              const SizedBox(height: 16),
+            ],
             if (widget.person != null)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -172,6 +174,7 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
               )
             else
               Autocomplete<String>(
+                onSelected: (_) => setState(() {}),
                 optionsBuilder: (v) => people
                     .map((p) => p.name)
                     .where((n) => v.text.isNotEmpty && n.toLowerCase().contains(v.text.toLowerCase())),
@@ -180,6 +183,7 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
                   return TextFormField(
                     controller: controller,
                     focusNode: focus,
+                    onChanged: (_) => setState(() {}), // the line under the amount follows the person
                     textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(labelText: tr('debt_person'), hintText: tr('debt_person_hint')),
                     validator: (v) => (v ?? '').trim().isEmpty ? tr('debt_person_required') : null,
@@ -188,11 +192,30 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
               ),
             const SizedBox(height: 20),
             AmountSection(controller: _amount, focusNode: _amountFocus, onSubmitted: _unfocus, onTapOutside: _unfocus),
-            const SizedBox(height: 8),
+            ListenableBuilder(
+              listenable: _amount,
+              builder: (_, _) {
+                final amount = CurrencyFormatter.parse(_amount.text) ?? 0;
+                if (amount <= 0) return const SizedBox(height: 8);
+                final after = before + (_out ? amount : -amount);
+                final state = tr(debtStateKey(after));
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    tr('debt_after').replaceAll(
+                      '{state}',
+                      after == 0 ? state : '$state ${CurrencyFormatter.format(after.abs(), 'IDR')}',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: context.colors.muted),
+                  ),
+                );
+              },
+            ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(PhRegular.wallet),
-              title: Text(tr(_move.out ? 'debt_from_wallet' : 'debt_to_wallet')),
+              title: Text(tr(_out ? 'debt_from_wallet' : 'debt_to_wallet')),
               subtitle: Text(wallet?.name ?? tr('sub_choose')),
               trailing: widget.old == null ? const Icon(PhRegular.caretRight, size: 16) : null,
               onTap: widget.old == null ? () => _pickWallet(userId) : null,
@@ -209,8 +232,7 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
                       if (d != null) setState(() => _date = d);
                     },
             ),
-            if (_opens)
-              ListTile(
+            ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(PhRegular.bell),
                 title: Text(tr('debt_due')),

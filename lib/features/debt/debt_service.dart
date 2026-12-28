@@ -10,16 +10,6 @@ import '../category/providers/category_providers.dart';
 import '../transaction/providers/transaction_providers.dart';
 import '../wallet/providers/wallet_providers.dart';
 
-/// What happens with the money, seen from my side.
-enum DebtMove {
-  lend, // I lend: money leaves my wallet, they owe me more
-  borrow, // I borrow: money comes in, I owe more
-  receive, // they pay me back
-  pay; // I pay back
-
-  bool get out => this == lend || this == pay;
-}
-
 /// A transaction from before this feature, in a category named like a debt
 /// ("Utang/Piutang", "Pinjaman"): it can be moved to a person.
 class OldDebtTx {
@@ -62,13 +52,15 @@ class DebtService {
   final SupabaseClient _db;
   DebtService(this._db);
 
-  /// Money between my [walletId] and [personId]; [fromTransaction] is an old
+  /// Money between my [walletId] and [personId]. [out] leaves my wallet (I lend or pay back),
+  /// otherwise it comes in (I borrow or am paid back): the person's balance tells which.
+  /// [fromTransaction] is an old
   /// transaction it replaces (deleted in the same database transaction).
   Future<void> record({
     required String personId,
     required String walletId,
     required double amount,
-    required DebtMove move,
+    required bool out,
     required DateTime date,
     String? notes,
     String? fromTransaction,
@@ -80,7 +72,7 @@ class DebtService {
         'p_person': personId,
         'p_wallet': walletId,
         'p_amount': amount,
-        'p_out': move.out,
+        'p_out': out,
         'p_date': '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
         'p_notes': notes,
         'p_from_transaction': fromTransaction,
