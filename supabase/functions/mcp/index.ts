@@ -13,7 +13,24 @@ import * as tools from './tools.ts';
 
 const INSTRUCTIONS =
   `Finoteku adalah catatan keuangan pribadi pengguna. Semua nominal dalam rupiah.
-Panggil get_context lebih dulu untuk mengetahui tanggal hari ini, dompet, saldo, dan kategori.`;
+- Panggil get_context lebih dulu untuk mengetahui tanggal hari ini, dompet, saldo, dan kategori. Pakai nama dompet dan kategori persis seperti di sana.
+- "15rb" atau "15k" berarti 15000, "2jt" berarti 2000000. Jangan mengarang nominal: kalau tidak disebut atau tidak terbaca, tanyakan.
+- Pindah uang antar dompet sendiri, termasuk top up dan tarik tunai, dicatat dengan record_transfer, bukan sebagai pengeluaran.
+- Kalau dompet tidak disebut, kosongkan wallet supaya masuk ke dompet tunai, lalu beri tahu pengguna dompet yang dipakai.
+- Kalau pencatatan gagal tanpa jawaban yang jelas, cek list_transactions sebelum mencoba lagi supaya tidak tercatat dua kali.
+- Minta persetujuan pengguna sebelum menghapus.`;
+
+const date = z.iso.date().describe('Tanggal, YYYY-MM-DD');
+const amount = z.number().positive().max(9_999_999_999_999).describe('Nominal rupiah, selalu positif, misalnya 15000');
+const type = z.enum(['income', 'expense']).describe('income = pemasukan, expense = pengeluaran');
+const wallet = z.string().min(1).max(100).describe('Nama dompet dari get_context');
+const category = z.string().min(1).max(200).describe('Nama kategori dari get_context, atau "Induk > Kategori" kalau namanya dipakai dua kali');
+const notes = z.string().max(500).describe('Catatan singkat, misalnya "kopi susu"');
+const id = z.uuid().describe('ID dari hasil record_transactions, record_transfer, atau list_transactions');
+
+const READ = { readOnlyHint: true, openWorldHint: false };
+const ADD = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+const CHANGE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
 
@@ -25,14 +42,93 @@ Deno.serve(
       const userId = userClaims!.id; // auth: 'user' never gets here without one
 
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'finoteku', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+        const server = new McpServer({ name: 'finoteku', version: '0.2.0' }, { instructions: INSTRUCTIONS });
 
         server.registerTool('get_context', {
           title: 'Dompet, saldo, dan kategori',
           description: 'Tanggal hari ini, daftar dompet beserta saldonya, dan kategori milik pengguna.',
           inputSchema: z.object({}),
-          annotations: { readOnlyHint: true },
+          annotations: READ,
         }, async () => json(await tools.getContext(db, userId)));
+
+        server.registerTool('list_transactions', {
+          title: 'Riwayat transaksi',
+          description: 'Transaksi dan transfer terbaru lebih dulu, beserta ID-nya. "more": true berarti masih ada yang lain.',
+          inputSchema: z.object({
+            start: date.optional(),
+            end: date.optional(),
+            wallet: wallet.optional(),
+            category: category.optional(),
+            search: z.string().min(1).max(100).optional().describe('Kata yang dicari di catatan'),
+            limit: z.number().int().min(1).max(100).optional().describe('Jumlah baris, bawaan 20'),
+          }),
+          annotations: READ,
+        }, async (input) => json(await tools.listTransactions(db, userId, input)));
+
+        server.registerTool('get_summary', {
+          title: 'Ringkasan pemasukan dan pengeluaran',
+          description: 'Total pemasukan, pengeluaran, dan per kategori untuk satu rentang. Tanpa tanggal: bulan ini. Transfer tidak dihitung.',
+          inputSchema: z.object({ start: date.optional(), end: date.optional() }),
+          annotations: READ,
+        }, async (input) => json(await tools.getSummary(db, userId, input)));
+
+        server.registerTool('get_budgets', {
+          title: 'Anggaran bulan ini',
+          description: 'Anggaran bulan ini, yang sudah terpakai, dan sisanya. Sisa negatif berarti lewat anggaran.',
+          inputSchema: z.object({}),
+          annotations: READ,
+        }, async () => json(await tools.getBudgets(db, userId)));
+
+        server.registerTool('record_transactions', {
+          title: 'Catat pemasukan atau pengeluaran',
+          description: 'Mencatat satu atau beberapa transaksi sekaligus. Kalau ada satu yang salah, tidak ada yang disimpan.',
+          inputSchema: z.object({
+            items: z.array(z.object({
+              type,
+              amount,
+              category,
+              wallet: wallet.optional(),
+              date: date.optional(),
+              notes: notes.optional(),
+            })).min(1).max(50),
+          }),
+          annotations: ADD,
+        }, async ({ items }) => json(await tools.recordTransactions(db, userId, items)));
+
+        server.registerTool('record_transfer', {
+          title: 'Catat pindah uang antar dompet',
+          description: 'Mencatat perpindahan uang antar dompet milik pengguna di catatan Finoteku. Tidak memindahkan uang sungguhan.',
+          inputSchema: z.object({
+            from_wallet: wallet,
+            to_wallet: wallet,
+            amount,
+            date: date.optional(),
+            notes: notes.optional(),
+          }),
+          annotations: ADD,
+        }, async (input) => json(await tools.recordTransfer(db, userId, input)));
+
+        server.registerTool('update_transaction', {
+          title: 'Ubah transaksi',
+          description: 'Mengubah kolom yang diisi saja pada satu transaksi. Tidak untuk transfer.',
+          inputSchema: z.object({
+            id,
+            type: type.optional(),
+            amount: amount.optional(),
+            category: category.optional(),
+            wallet: wallet.optional(),
+            date: date.optional(),
+            notes: notes.optional(),
+          }),
+          annotations: CHANGE,
+        }, async (input) => json(await tools.updateTransaction(db, userId, input)));
+
+        server.registerTool('delete_transaction', {
+          title: 'Hapus transaksi atau transfer',
+          description: 'Menghapus satu transaksi atau transfer secara permanen. Saldo dompet ikut dikembalikan.',
+          inputSchema: z.object({ id }),
+          annotations: CHANGE,
+        }, async ({ id }) => json(await tools.deleteTransaction(db, userId, id)));
 
         return server;
       }, { onerror: (error) => console.error('[mcp] request failed:', error) });

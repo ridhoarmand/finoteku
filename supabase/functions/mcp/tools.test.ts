@@ -1,0 +1,273 @@
+// The MCP tools against an in-memory Supabase fake. Run: bun test supabase/functions/mcp
+import { beforeEach, expect, test } from 'bun:test';
+import * as tools from './tools.ts';
+
+type Row = Record<string, any>;
+const ME = 'u1';
+const PAGE = 1000; // PostgREST never returns more rows than this per request
+const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
+let db: Record<string, Row[]>;
+let rpcCalls: Array<{ fn: string; args: Row }>;
+let failInsert = false;
+let failBalances = false;
+
+function ledger(): Row[] {
+  const wallet = (id: string) => db.wallets.find((w) => w.id === id)?.name;
+  return [
+    ...db.transactions.map((t) => {
+      const c = db.categories.find((c) => c.id === t.category_id)!;
+      return {
+        ...t, entry_id: t.id, kind: 'transaction', wallet_name: wallet(t.wallet_id), category_name: c.name, category_type: c.type,
+        category_parent: db.categories.find((p) => p.id === c.parent_id)?.name ?? null, counterpart_wallet_id: null,
+      };
+    }),
+    ...db.transfers.flatMap((t) => [
+      { ...t, entry_id: t.id, kind: 'transfer_out', wallet_id: t.from, wallet_name: wallet(t.from), counterpart_wallet_id: t.to },
+      { ...t, entry_id: t.id, kind: 'transfer_in', wallet_id: t.to, wallet_name: wallet(t.to), counterpart_wallet_id: t.from },
+    ]),
+  ];
+}
+
+const like = (pattern: string) =>
+  new RegExp(`^${pattern.replace(/\\([%_\\])|([%_])|[.*+?^${}()|[\]]/g, (m, esc, wild) => esc ? (esc === '\\' ? '\\\\' : esc) : wild === '%' ? '.*' : wild === '_' ? '.' : `\\${m}`)}$`, 'i');
+
+function query(table: string) {
+  const filters: Array<(r: Row) => boolean> = [];
+  const orders: Array<[string, boolean]> = [];
+  let op = 'select', payload: any = null, from = 0, count = PAGE;
+  const run = () => {
+    if (op === 'insert') {
+      if (failInsert) return { data: null, error: { message: 'insert failed' } };
+      db[table].push(...payload);
+      for (const t of payload) {
+        const sign = db.categories.find((c) => c.id === t.category_id)!.type === 'income' ? 1 : -1;
+        db.wallets.find((w) => w.id === t.wallet_id)!.balance += sign * t.amount;
+        if (failBalances) db.wallets = null as never;
+      }
+      return { data: null, error: null };
+    }
+    if (table === 'wallets' && !db.wallets) return { data: null, error: { message: 'down' } };
+    const all = table === 'ledger_entries' ? ledger() : db[table] ?? [];
+    const hit = all.filter((r) => filters.every((f) => f(r)));
+    if (op === 'delete') db[table] = all.filter((r) => !hit.includes(r));
+    if (op === 'update') hit.forEach((r) => Object.assign(r, payload));
+    hit.sort((a, b) => {
+      for (const [k, asc] of orders) if (a[k] !== b[k]) return (a[k] < b[k] ? -1 : 1) * (asc ? 1 : -1);
+      return 0;
+    });
+    const data = hit.slice(from, from + Math.min(count, PAGE)).map((r) =>
+      table === 'categories' ? { ...r, parent: db.categories.find((p) => p.id === r.parent_id) ?? null } : r
+    );
+    return { data, error: null };
+  };
+  const b: Row = {
+    select: () => b,
+    eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), b),
+    neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), b),
+    gte: (k: string, v: string) => (filters.push((r) => r[k] >= v), b),
+    lte: (k: string, v: string) => (filters.push((r) => r[k] <= v), b),
+    in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), b),
+    ilike: (k: string, v: string) => (filters.push((r) => like(v).test(r[k] ?? '')), b),
+    order: (k: string, o?: { ascending: boolean }) => (orders.push([k, o?.ascending ?? true]), b),
+    limit: (n: number) => ((count = n), b),
+    range: (a: number, z: number) => ((from = a), (count = z - a + 1), b),
+    insert: (p: Row[]) => ((op = 'insert'), (payload = p), b),
+    update: (p: Row) => ((op = 'update'), (payload = p), b),
+    delete: () => ((op = 'delete'), b),
+    single: () => Promise.resolve({ data: run().data?.[0] ?? null, error: null }),
+    then: (res: (v: unknown) => unknown) => Promise.resolve(run()).then(res),
+  };
+  return b;
+}
+
+const sb = {
+  from: query,
+  rpc: (fn: string, args: Row) => {
+    rpcCalls.push({ fn, args });
+    if (fn === 'create_wallet_transfer') {
+      db.transfers.push({ id: 'tr-new', user_id: ME, from: args.p_from_wallet_id, to: args.p_to_wallet_id, amount: args.p_amount, date: args.p_date, notes: args.p_notes });
+      return Promise.resolve({ data: 'tr-new', error: null });
+    }
+    if (fn === 'get_budget_progress') {
+      return Promise.resolve({
+        data: [
+          { budget_id: 'b0', category_id: null, amount: '1000000.00', spent: '250000.00' },
+          { budget_id: 'b1', category_id: 'makan', amount: '200000.00', spent: '250000.00' },
+          { budget_id: null, category_id: 'lain-x', amount: null, spent: '5000.00' },
+        ],
+        error: null,
+      });
+    }
+    return Promise.resolve({ data: null, error: null });
+  },
+} as never;
+
+const tx = (id: string, o: Row = {}): Row => ({ id, user_id: ME, wallet_id: 'cash', category_id: 'kopi', amount: 10000, date: '2026-12-01', notes: 'kopi susu', ...o });
+const balance = (id: string) => db.wallets.find((w) => w.id === id)!.balance;
+
+beforeEach(() => {
+  failInsert = failBalances = false;
+  rpcCalls = [];
+  const cat = (id: string, name: string, type: string, parent_id: string | null = null) => ({ id, name, type, parent_id, user_id: ME, is_hidden: false });
+  db = {
+    users: [{ id: ME, timezone: 'Asia/Jakarta' }],
+    wallets: [
+      { id: 'bca', name: 'BCA', balance: 500000, type: 'bank', user_id: ME },
+      { id: 'cash', name: 'Tunai', balance: 100000, type: 'cash', user_id: ME },
+      { id: 'gopay', name: 'GoPay', balance: 50000, type: 'ewallet', user_id: ME },
+      { id: 'budi', name: 'Budi', balance: -20000, type: 'debt', user_id: ME },
+    ],
+    categories: [
+      cat('makan', 'Makan', 'expense'), cat('kopi', 'Kopi', 'expense', 'makan'), cat('rumah', 'Rumah', 'expense'),
+      cat('makan-lain', 'Lainnya', 'expense', 'makan'), cat('rumah-lain', 'Lainnya', 'expense', 'rumah'),
+      cat('gaji', 'Gaji', 'income'), cat('lain-in', 'Lainnya', 'income'),
+    ],
+    transactions: [], transfers: [], agent_training: [],
+  };
+});
+
+test('records every item in one go and reports ids and new balances', async () => {
+  const r = await tools.recordTransactions(sb, ME, [
+    { type: 'expense', amount: 15000, category: 'kopi', wallet: 'go pay', notes: 'kopi susu' },
+    { type: 'income', amount: 5000000, category: 'Gaji', wallet: 'BCA', date: '2026-12-25' },
+  ]);
+  expect(db.transactions).toMatchObject([
+    { user_id: ME, amount: 15000, category_id: 'kopi', wallet_id: 'gopay', date: TODAY, notes: 'kopi susu' },
+    { user_id: ME, amount: 5000000, category_id: 'gaji', wallet_id: 'bca', date: '2026-12-25', notes: null },
+  ]);
+  expect(r.saved.map((s) => s.id)).toEqual(db.transactions.map((t) => t.id));
+  expect(r.saved[0]).toMatchObject({ wallet: 'GoPay', category: 'Kopi', type: 'expense', amount: 15000 });
+  expect(r.balances).toEqual({ GoPay: 35000, BCA: 5500000 });
+});
+
+test('no wallet named → the cash wallet', async () => {
+  await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, category: 'Kopi' }]);
+  expect(db.transactions[0].wallet_id).toBe('cash');
+});
+
+test('one bad item saves nothing, and every problem is reported with the valid names', async () => {
+  const run = tools.recordTransactions(sb, ME, [
+    { type: 'expense', amount: 1000, category: 'Kopi' },
+    { type: 'expense', amount: 2000, category: 'Bensin' },
+    { type: 'expense', amount: 3000, category: 'Kopi', wallet: 'Mandiri' },
+  ]);
+  await expect(run).rejects.toThrow(/Tidak ada yang disimpan[^]*#2[^]*Bensin[^]*Makan > Kopi[^]*#3[^]*Mandiri[^]*GoPay/);
+  expect(db.transactions).toEqual([]);
+});
+
+test('a name that only resembles a wallet, or a person in utang-piutang, is not guessed', async () => {
+  for (const wallet of ['dana darurat bca', 'Budi']) {
+    await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi', wallet }])).rejects.toThrow('tidak dikenal');
+  }
+});
+
+test('an alias that fits two wallets asks which one; the exact name still works', async () => {
+  db.wallets.push({ id: 'bca2', name: 'BCA Tabungan', balance: 0, type: 'bank', user_id: ME });
+  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi', wallet: 'mbca' }])).rejects.toThrow('lebih dari satu');
+  await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi', wallet: 'bca' }]);
+  expect(db.transactions[0].wallet_id).toBe('bca');
+});
+
+test('a category name used under two parents needs the parent', async () => {
+  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Lainnya' }])).rejects.toThrow('Rumah > Lainnya');
+  await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'rumah > lainnya' }, { type: 'income', amount: 1, category: 'Lainnya' }]);
+  expect(db.transactions.map((t) => t.category_id)).toEqual(['rumah-lain', 'lain-in']);
+});
+
+test('a failed insert is an error, but a failed balance read after saving is not', async () => {
+  failInsert = true;
+  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi' }])).rejects.toThrow('insert failed');
+  failInsert = false;
+  failBalances = true; // an error here would make the client record it twice
+  const r = await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi' }]);
+  expect(r.saved).toHaveLength(1);
+  expect(r.balances).toBeNull();
+});
+
+test('transfer goes through the RPC, between two different wallets', async () => {
+  const r = await tools.recordTransfer(sb, ME, { from_wallet: 'bca', to_wallet: 'gopay', amount: 100000 });
+  expect(rpcCalls).toMatchObject([{ fn: 'create_wallet_transfer', args: { p_user_id: ME, p_from_wallet_id: 'bca', p_to_wallet_id: 'gopay', p_amount: 100000, p_date: TODAY } }]);
+  expect(r.saved).toMatchObject({ id: 'tr-new', from_wallet: 'BCA', to_wallet: 'GoPay' });
+  await expect(tools.recordTransfer(sb, ME, { from_wallet: 'bca', to_wallet: 'BCA', amount: 1 })).rejects.toThrow('berbeda');
+});
+
+test('list: newest first, a transfer once, and says when there is more', async () => {
+  db.transactions = [tx('a', { date: '2026-12-01' }), tx('b', { date: '2026-12-03', notes: '50% off' }), tx('x', { user_id: 'u2', date: '2026-12-09' })];
+  db.transfers = [{ id: 't', user_id: ME, from: 'bca', to: 'gopay', amount: 5, date: '2026-12-02', notes: null }];
+  const all = await tools.listTransactions(sb, ME, {});
+  expect(all.entries.map((e) => e.id)).toEqual(['b', 't', 'a']);
+  expect(all.entries[1]).toMatchObject({ type: 'transfer', from_wallet: 'BCA', to_wallet: 'GoPay' });
+  expect(all.more).toBe(false);
+  expect(await tools.listTransactions(sb, ME, { limit: 1 })).toMatchObject({ entries: [{ id: 'b' }], more: true });
+  expect((await tools.listTransactions(sb, ME, { wallet: 'gopay' })).entries).toMatchObject([{ id: 't', from_wallet: 'BCA', to_wallet: 'GoPay' }]);
+  expect((await tools.listTransactions(sb, ME, { category: 'Makan' })).entries.map((e) => e.id)).toEqual(['b', 'a']); // the parent includes its children
+  expect((await tools.listTransactions(sb, ME, { search: '0% O' })).entries.map((e) => e.id)).toEqual(['b']);
+  expect((await tools.listTransactions(sb, ME, { search: '%' })).entries.map((e) => e.id)).toEqual(['b']);
+  expect((await tools.listTransactions(sb, ME, { start: '2026-12-02', end: '2026-12-02' })).entries.map((e) => e.id)).toEqual(['t']);
+});
+
+test('summary adds up more than one page and leaves transfers out', async () => {
+  db.transactions = Array.from({ length: 2300 }, (_, i) => tx(`t${i}`, { amount: 0.1 }));
+  db.transactions.push(tx('g', { category_id: 'gaji', amount: 1000 }), tx('old', { date: '2026-11-30', amount: 999 }));
+  db.transfers = [{ id: 't', user_id: ME, from: 'bca', to: 'gopay', amount: 5, date: '2026-12-02', notes: null }];
+  expect(await tools.getSummary(sb, ME, { start: '2026-12-01', end: '2026-12-31' })).toEqual({
+    start: '2026-12-01', end: '2026-12-31', income: 1000, expense: 230, net: 770,
+    by_category: [
+      { type: 'income', category: 'Gaji', total: 1000, count: 1 },
+      { type: 'expense', category: 'Makan > Kopi', total: 230, count: 2300 },
+    ],
+  });
+  await expect(tools.getSummary(sb, ME, { start: '2026-12-31', end: '2026-12-01' })).rejects.toThrow('start');
+});
+
+test('budgets: named, with what is left, without unbudgeted categories', async () => {
+  const r = await tools.getBudgets(sb, ME);
+  expect(rpcCalls[0].args).toEqual({ p_month: `${TODAY.slice(0, 7)}-01` });
+  expect(r.budgets).toEqual([
+    { category: 'Semua pengeluaran', amount: 1000000, spent: 250000, remaining: 750000 },
+    { category: 'Makan', amount: 200000, spent: 250000, remaining: -50000 },
+  ]);
+});
+
+test('update changes only what was given', async () => {
+  db.transactions = [tx('a')];
+  const r = await tools.updateTransaction(sb, ME, { id: 'a', amount: 12000, wallet: 'gopay' });
+  expect(db.transactions[0]).toMatchObject({ amount: 12000, wallet_id: 'gopay', category_id: 'kopi', date: '2026-12-01', notes: 'kopi susu' });
+  expect(r.before).toMatchObject({ amount: 10000, wallet: 'Tunai' });
+  expect(r.after).toMatchObject({ amount: 12000, wallet: 'GoPay' });
+  expect(Object.keys(r.balances!)).toEqual(['Tunai', 'GoPay']);
+});
+
+test('update: category keeps the type unless told; type alone is refused', async () => {
+  db.transactions = [tx('a')];
+  await expect(tools.updateTransaction(sb, ME, { id: 'a', category: 'Gaji' })).rejects.toThrow('tidak dikenal');
+  await tools.updateTransaction(sb, ME, { id: 'a', type: 'income', category: 'Gaji' });
+  expect(db.transactions[0].category_id).toBe('gaji');
+  await expect(tools.updateTransaction(sb, ME, { id: 'a', type: 'expense' })).rejects.toThrow('category');
+  await expect(tools.updateTransaction(sb, ME, { id: 'a' })).rejects.toThrow('diubah');
+});
+
+test("someone else's entry, a transfer and a debt entry cannot be updated", async () => {
+  db.transactions = [tx('x', { user_id: 'u2' }), tx('d', { wallet_id: 'budi' })];
+  db.transfers = [{ id: 't', user_id: ME, from: 'bca', to: 'gopay', amount: 5, date: '2026-12-02', notes: null }];
+  await expect(tools.updateTransaction(sb, ME, { id: 'x', amount: 1 })).rejects.toThrow('tidak ditemukan');
+  await expect(tools.updateTransaction(sb, ME, { id: 't', amount: 1 })).rejects.toThrow('Transfer');
+  await expect(tools.updateTransaction(sb, ME, { id: 'd', amount: 1 })).rejects.toThrow('utang-piutang');
+  expect(db.transactions.map((t) => t.amount)).toEqual([10000, 10000]);
+});
+
+test('delete removes a transaction or a transfer, never a debt entry or someone else\'s', async () => {
+  db.transactions = [tx('a'), tx('b'), tx('x', { user_id: 'u2' })];
+  db.transfers = [
+    { id: 't', user_id: ME, from: 'bca', to: 'gopay', amount: 5, date: '2026-12-02', notes: null },
+    { id: 'd', user_id: ME, from: 'bca', to: 'budi', amount: 5, date: '2026-12-02', notes: null },
+  ];
+  expect((await tools.deleteTransaction(sb, ME, 'a')).deleted).toMatchObject({ id: 'a', amount: 10000 });
+  expect(db.transactions.map((t) => t.id)).toEqual(['b', 'x']);
+  await tools.deleteTransaction(sb, ME, 't');
+  expect(rpcCalls).toEqual([{ fn: 'delete_wallet_transfer', args: { p_user_id: ME, p_transfer_id: 't' } }]);
+  await expect(tools.deleteTransaction(sb, ME, 'd')).rejects.toThrow('utang-piutang');
+  await expect(tools.deleteTransaction(sb, ME, 'x')).rejects.toThrow('tidak ditemukan');
+  expect(balance('bca')).toBe(500000);
+});

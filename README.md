@@ -19,6 +19,8 @@ edge function bot) ada di repo ini.
 - **Bot Telegram/WhatsApp**: `kopi 15k`, `gaji 5jt mandiri`, `makan 20k, parkir 5k kemarin`, foto
   struk, voice note. Dibaca dengan aturan dan riwayat user; LLM hanya untuk bagian yang ragu dan
   bisa dimatikan.
+- **Lewat asisten AI (MCP)**: catat, cari, dan ringkas keuangan dari Muse (juga di WhatsApp) atau
+  Claude. Model milik asisten yang memahami chat, jadi tidak perlu LLM sendiri.
 - Update di dalam aplikasi (Android) dari GitHub Releases, tema terang/gelap, Bahasa Indonesia dan
   Inggris.
 
@@ -78,6 +80,36 @@ tombol "hubungkan bot" membuka bot milikmu.
 `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` sudah tersedia otomatis di edge function.
 `finoteku-agent` hanya menerima service key, karena ia mempercayai `userId` dari pemanggil.
 
+### 4. Asisten AI lewat MCP (opsional)
+
+Function `mcp` adalah server [MCP](https://modelcontextprotocol.io) dengan login OAuth. Setiap
+panggilan berjalan sebagai pengguna yang login, jadi RLS tetap berlaku. Tes:
+`bun test supabase/functions/mcp`.
+
+**Menghubungkan.** URL server: `https://<PROJECT_REF>.supabase.co/functions/v1/mcp`
+
+- **Muse**: di browser atau aplikasi HP, buka Settings → Connectors → Add custom connector, tempel URL,
+  lalu Connect. Sesudah itu bisa dipakai dari chat.
+- **Claude**: Settings → Connectors → Add custom connector, tempel URL, lalu Connect.
+
+Login dengan akun Finoteku dan klik **Izinkan akses** hanya kalau alamat tujuannya milik asisten itu.
+Data yang ditanyakan akan terbaca oleh penyedia asistennya.
+
+**Menyiapkan di project sendiri**
+
+1. Jalankan `supabase functions deploy mcp --no-verify-jwt` (function memeriksa token sendiri).
+2. Terbitkan `site/` (halaman izin): aktifkan GitHub Pages dengan sumber GitHub Actions, lalu jalankan
+   [`pages.yml`](.github/workflows/pages.yml).
+3. Di dashboard Supabase:
+   - **JWT Keys**: Migrate JWT secret, lalu Rotate keys sampai **Current key** ES256. Jangan revoke
+     kunci lama selama key `anon`/`service_role` lama masih dipakai.
+   - **Authentication → URL Configuration**: tambahkan `id.ridhoarmand.finoteku://auth/callback` ke
+     Redirect URLs, lalu isi Site URL dengan alamat Pages, misalnya `https://<user>.github.io/finoteku`.
+   - **Authentication → OAuth Server**: aktifkan, nyalakan **Allow Dynamic OAuth Apps**, isi
+     Authorization Path `/oauth/consent`, lalu Save changes.
+
+Akses dicabut dari **Authentication → OAuth Apps**. Aplikasi yang terhubung tidak bisa menghapus akun.
+
 ## Mengubah database
 
 Ubah database (SQL Editor), lalu perbarui `supabase/schema.sql` dari database itu:
@@ -115,13 +147,13 @@ Secret GitHub: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ANDROID_KEYSTORE_BAS
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Keystore yang sama harus
 dipakai selamanya; tanpa itu update tidak bisa menimpa aplikasi yang sudah terpasang.
 
-**Bot**: push ke `master` yang mengubah `supabase/functions/**` langsung men-deploy ketiga function
+**Bot**: push ke `master` yang mengubah `supabase/functions/**` langsung men-deploy keempat function
 lewat [`deploy.yml`](.github/workflows/deploy.yml) (secret `SUPABASE_ACCESS_TOKEN`,
 `SUPABASE_PROJECT_ID`). Ubah database dan set secret function **sebelum** push. Setelah deploy,
-ketiga endpoint harus menjawab 401 tanpa kredensial:
+keempat endpoint harus menjawab 401 tanpa kredensial:
 
 ```bash
-for f in finoteku-agent telegram-bot whatsapp-bot; do
+for f in finoteku-agent telegram-bot whatsapp-bot mcp; do
   curl -s -o /dev/null -w "$f %{http_code}\n" -X POST "$SUPABASE_URL/functions/v1/$f" -d '{}'
 done
 ```
@@ -136,8 +168,10 @@ assets/                  ikon, logo bank/e-wallet (assets/finlogos), gambar onbo
 test/                    unit test
 supabase/schema.sql      schema lengkap (hasil dump_schema.sh)
 supabase/tests/          tes SQL
-supabase/functions/      bot: finoteku-agent, telegram-bot, whatsapp-bot
-.github/workflows/       release.yml (APK dari tag v*), deploy.yml (edge function dari master)
+supabase/functions/      bot: finoteku-agent, telegram-bot, whatsapp-bot; mcp: server untuk asisten AI
+site/                    halaman izin OAuth (GitHub Pages)
+.github/workflows/       release.yml (APK dari tag v*), deploy.yml (edge function dari master),
+                         pages.yml (site/ dari master)
 ```
 
 ## Lisensi
