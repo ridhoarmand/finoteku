@@ -13,10 +13,12 @@ import * as tools from './tools.ts';
 
 const INSTRUCTIONS =
   `Finoteku adalah catatan keuangan pribadi pengguna. Semua nominal dalam rupiah.
-- Panggil get_context lebih dulu untuk mengetahui tanggal hari ini, dompet, saldo, dan kategori. Pakai nama dompet dan kategori persis seperti di sana.
+- Panggil get_context lebih dulu untuk mengetahui tanggal hari ini, dompet, saldo, kategori, aturan, dan kebiasaan pengguna. Pakai nama dompet dan kategori persis seperti di sana.
 - "15rb" atau "15k" berarti 15000, "2jt" berarti 2000000. Jangan mengarang nominal: kalau tidak disebut atau tidak terbaca, tanyakan.
 - Pindah uang antar dompet sendiri, termasuk top up dan tarik tunai, dicatat dengan record_transfer, bukan sebagai pengeluaran.
-- Kalau dompet tidak disebut, kosongkan wallet supaya masuk ke dompet tunai, lalu beri tahu pengguna dompet yang dipakai.
+- Supaya pencatatan konsisten: ikuti rules (aturan tertulis pengguna) lebih dulu, lalu habits (catatan yang berulang beserta kategori dan dompet biasanya). Untuk catatan yang mirip tapi tidak sama, tiru kebiasaan yang paling dekat dan pakai gaya catatan yang sama: pendek, tanpa nominal atau nama dompet.
+- Kalau dompet tidak disebut, kosongkan wallet: server memakai dompet yang biasa dipakai untuk catatan itu, atau dompet tunai. Selalu beri tahu pengguna dompet dan kategori yang dipakai.
+- Kalau hasil record_transactions berisi usual_category, beri tahu pengguna bahwa biasanya catatan itu masuk ke kategori tersebut dan tawarkan untuk mengubahnya.
 - Kalau pencatatan gagal tanpa jawaban yang jelas, cek list_transactions sebelum mencoba lagi supaya tidak tercatat dua kali.
 - Minta persetujuan pengguna sebelum menghapus.`;
 
@@ -42,11 +44,11 @@ Deno.serve(
       const userId = userClaims!.id; // auth: 'user' never gets here without one
 
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'finoteku', version: '0.2.0' }, { instructions: INSTRUCTIONS });
+        const server = new McpServer({ name: 'finoteku', version: '0.3.0' }, { instructions: INSTRUCTIONS });
 
         server.registerTool('get_context', {
-          title: 'Dompet, saldo, dan kategori',
-          description: 'Tanggal hari ini, daftar dompet beserta saldonya, dan kategori milik pengguna.',
+          title: 'Dompet, saldo, kategori, dan kebiasaan',
+          description: 'Tanggal hari ini, dompet beserta saldonya, kategori, aturan tertulis pengguna, dan kebiasaan dari catatan yang berulang.',
           inputSchema: z.object({}),
           annotations: READ,
         }, async () => json(await tools.getContext(db, userId)));
@@ -81,12 +83,13 @@ Deno.serve(
 
         server.registerTool('record_transactions', {
           title: 'Catat pemasukan atau pengeluaran',
-          description: 'Mencatat satu atau beberapa transaksi sekaligus. Kalau ada satu yang salah, tidak ada yang disimpan.',
+          description:
+            'Mencatat satu atau beberapa transaksi sekaligus. Kategori dan dompet yang dikosongkan diisi dari kebiasaan pengguna untuk catatan yang sama. Kalau ada satu yang salah, tidak ada yang disimpan.',
           inputSchema: z.object({
             items: z.array(z.object({
               type,
               amount,
-              category,
+              category: category.optional(),
               wallet: wallet.optional(),
               date: date.optional(),
               notes: notes.optional(),

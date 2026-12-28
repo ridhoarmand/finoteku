@@ -67,6 +67,7 @@ function query(table: string) {
     neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), b),
     gte: (k: string, v: string) => (filters.push((r) => r[k] >= v), b),
     lte: (k: string, v: string) => (filters.push((r) => r[k] <= v), b),
+    not: (k: string, _op: string, v: unknown) => (filters.push((r) => r[k] !== v), b),
     in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), b),
     ilike: (k: string, v: string) => (filters.push((r) => like(v).test(r[k] ?? '')), b),
     order: (k: string, o?: { ascending: boolean }) => (orders.push([k, o?.ascending ?? true]), b),
@@ -270,4 +271,42 @@ test('delete removes a transaction or a transfer, never a debt entry or someone 
   await expect(tools.deleteTransaction(sb, ME, 'd')).rejects.toThrow('utang-piutang');
   await expect(tools.deleteTransaction(sb, ME, 'x')).rejects.toThrow('tidak ditemukan');
   expect(balance('bca')).toBe(500000);
+});
+
+const past = (notes: string, category_id: string, wallet_id: string, n: number) =>
+  tx(`${notes}-${category_id}-${wallet_id}-${n}`, { notes, category_id, wallet_id, created_at: `2026-12-01T00:00:${String(n).padStart(2, '0')}` });
+
+test('context: habits come from repeated notes, the latest filing counts most, rules are passed on', async () => {
+  db.transactions = [
+    past('Kopi susu', 'makan', 'cash', 1), past('kopi susu 2', 'makan', 'cash', 2), // later corrected twice
+    past('beli kopi susu', 'kopi', 'gopay', 3), past('kopi susu', 'kopi', 'gopay', 4),
+    past('sekali saja', 'kopi', 'bca', 5),
+  ];
+  db.agent_training = [{ user_id: ME, training_type: 'system_instruction', instruction_text: 'Parkir selalu tunai', is_active: true }];
+  const ctx = await tools.getContext(sb, ME);
+  expect(ctx.habits).toEqual([{ notes: 'kopi susu', type: 'expense', category: 'Makan > Kopi', wallet: 'GoPay', times: 4 }]);
+  expect(ctx.rules).toEqual(['Parkir selalu tunai']);
+});
+
+test('record: what is not named follows the habit, and the reply says so', async () => {
+  db.transactions = [past('kopi susu', 'kopi', 'gopay', 1), past('kopi susu', 'kopi', 'gopay', 2)];
+  const r = await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, notes: 'Kopi Susu' }]);
+  expect(db.transactions[2]).toMatchObject({ category_id: 'kopi', wallet_id: 'gopay' });
+  expect(r.saved[0].from_habit).toEqual(['category', 'wallet']);
+});
+
+test('record: a named category wins over the habit, but the difference is pointed out', async () => {
+  db.transactions = [past('kopi susu', 'kopi', 'gopay', 1), past('kopi susu', 'kopi', 'gopay', 2)];
+  const r = await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, notes: 'kopi susu', category: 'Rumah', wallet: 'BCA' }]);
+  expect(db.transactions[2]).toMatchObject({ category_id: 'rumah', wallet_id: 'bca' });
+  expect(r.saved[0]).toMatchObject({ from_habit: [], usual_category: 'Makan > Kopi' });
+});
+
+test('record: no category and no habit is asked, not guessed; one earlier note is no habit yet', async () => {
+  db.transactions = [past('bensin', 'rumah', 'bca', 1)];
+  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, notes: 'bensin' }])).rejects.toThrow('Kategori belum disebut');
+  // the same words as income must not take an expense category
+  db.transactions.push(past('bensin', 'rumah', 'bca', 2));
+  await expect(tools.recordTransactions(sb, ME, [{ type: 'income', amount: 1000, notes: 'bensin' }])).rejects.toThrow('Kategori belum disebut');
+  expect(db.transactions).toHaveLength(2);
 });

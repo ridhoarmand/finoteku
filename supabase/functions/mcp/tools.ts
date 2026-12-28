@@ -1,19 +1,19 @@
 /** What each MCP tool does. No npm: imports here, so `bun test` can load it. */
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import type { CategoryRecord } from '../finoteku-agent/data/categories.ts';
-import { createTransfer } from '../finoteku-agent/data/transactions.ts';
+import { createTransfer, getHistory } from '../finoteku-agent/data/transactions.ts';
 import * as userData from '../finoteku-agent/data/users.ts';
 import { getBalances, type WalletRecord } from '../finoteku-agent/data/wallets.ts';
 import { monthRange } from '../finoteku-agent/nlu/date.ts';
-import { cashWallet, findWallets } from '../finoteku-agent/nlu/match.ts';
-import { normalize } from '../finoteku-agent/nlu/text.ts';
+import { cashWallet, findWallets, type HistoryRow } from '../finoteku-agent/nlu/match.ts';
+import { FILLER, normalize, tokens } from '../finoteku-agent/nlu/text.ts';
 
 type TxType = 'income' | 'expense';
 
 export interface RecordItem {
   type: TxType;
   amount: number;
-  category: string;
+  category?: string;
   wallet?: string;
   date?: string;
   notes?: string;
@@ -56,6 +56,52 @@ async function load(supabase: SupabaseClient, userId: string) {
   const ctx = await userData.getContext(supabase, userId);
   if (!ctx) throw new Error('Data akun gagal dimuat. Coba lagi.');
   return ctx;
+}
+
+interface Habit {
+  notes: string;
+  category: CategoryRecord;
+  wallet: WalletRecord | null;
+  times: number;
+}
+
+/** "Beli kopi susu 2" and "kopi susu" are the same thing. */
+const noteKey = (notes: string) => tokens(notes).filter((w) => !FILLER.has(w) && !/^\d/.test(w)).join(' ');
+
+/**
+ * Where the user usually files the same note, from at least two earlier transactions.
+ * The newest counts 1, the one before 1/2, then 1/3: two corrections outweigh a long old habit.
+ */
+function findHabits(history: HistoryRow[], categories: CategoryRecord[], wallets: WalletRecord[]): Habit[] {
+  const groups = new Map<string, { notes: string; cats: Map<string, number>; wals: Map<string, number>; sum: number; times: number }>();
+  for (const h of history) { // newest first
+    const category = categories.find((c) => c.id === h.category_id);
+    const notes = noteKey(h.notes ?? '');
+    if (!category || !notes) continue;
+    const key = `${category.type}:${notes}`;
+    const g = groups.get(key) ?? { notes, cats: new Map(), wals: new Map(), sum: 0, times: 0 };
+    const weight = 1 / ++g.times;
+    g.sum += weight;
+    g.cats.set(category.id, (g.cats.get(category.id) ?? 0) + weight);
+    if (h.wallet_id) g.wals.set(h.wallet_id, (g.wals.get(h.wallet_id) ?? 0) + weight);
+    groups.set(key, g);
+  }
+  const top = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1])[0];
+  return [...groups.values()].filter((g) => g.times > 1).sort((a, b) => b.times - a.times).map((g) => {
+    const wallet = top(g.wals);
+    return {
+      notes: g.notes,
+      category: categories.find((c) => c.id === top(g.cats)[0])!,
+      // paid from anywhere is not a habit
+      wallet: wallet && wallet[1] > g.sum / 2 ? wallets.find((w) => w.id === wallet[0]) ?? null : null,
+      times: g.times,
+    };
+  });
+}
+
+async function loadWithHabits(supabase: SupabaseClient, userId: string) {
+  const [ctx, history] = await Promise.all([load(supabase, userId), getHistory(supabase, userId, 1000)]);
+  return { ...ctx, habits: findHabits(history, ctx.categories, ctx.wallets) };
 }
 
 const label = (name: string, parent: string | null) => parent ? `${parent} > ${name}` : name;
@@ -115,12 +161,20 @@ function describe(row: LedgerRow, wallets: WalletRecord[]) {
 
 /** Names only, no ids: the model sends names back and the server matches them. */
 export async function getContext(supabase: SupabaseClient, userId: string) {
-  const ctx = await load(supabase, userId);
+  const ctx = await loadWithHabits(supabase, userId);
   return {
     today: ctx.today,
     timezone: ctx.timezone,
     wallets: ctx.wallets.map((w) => ({ name: w.name, balance: w.balance })),
     categories: ctx.categories.map((c) => ({ name: c.name, type: c.type, parent: c.parent_name })),
+    rules: ctx.agentTraining.systemInstructions,
+    habits: ctx.habits.slice(0, 60).map((h) => ({
+      notes: h.notes,
+      type: h.category.type,
+      category: label(h.category.name, h.category.parent_name),
+      wallet: h.wallet?.name ?? null,
+      times: h.times,
+    })),
   };
 }
 
@@ -206,7 +260,7 @@ export async function getBudgets(supabase: SupabaseClient, userId: string) {
 }
 
 export async function recordTransactions(supabase: SupabaseClient, userId: string, items: RecordItem[]) {
-  const ctx = await load(supabase, userId);
+  const ctx = await loadWithHabits(supabase, userId);
   const problems: string[] = [];
   const attempt = <T>(i: number, pick: () => T): T | undefined => {
     try {
@@ -215,15 +269,25 @@ export async function recordTransactions(supabase: SupabaseClient, userId: strin
       problems.push(`#${i + 1}: ${(e as Error).message}`);
     }
   };
-  const picked = items.map((item, i) => ({
-    category: attempt(i, () => pickCategory(item.category, item.type, ctx.categories)),
-    wallet: attempt(i, () => {
-      if (item.wallet) return pickWallet(item.wallet, ctx.wallets);
-      const cash = cashWallet(ctx.wallets);
-      if (!cash) throw new Error('Belum ada dompet. Buat dulu di aplikasi Finoteku.');
-      return cash;
-    }),
-  }));
+  const picked = items.map((item, i) => {
+    const key = noteKey(item.notes ?? '');
+    const habit = ctx.habits.find((h) => h.notes === key && h.category.type === item.type);
+    return {
+      habit,
+      category: attempt(i, () => {
+        if (item.category) return pickCategory(item.category, item.type, ctx.categories);
+        if (habit) return habit.category;
+        const names = ctx.categories.filter((c) => c.type === item.type).map((c) => label(c.name, c.parent_name));
+        throw new Error(`Kategori belum disebut dan belum ada kebiasaan untuk catatan ini. Pilihan: ${quoted(names)}.`);
+      }),
+      wallet: attempt(i, () => {
+        if (item.wallet) return pickWallet(item.wallet, ctx.wallets);
+        const usual = habit?.wallet ?? cashWallet(ctx.wallets);
+        if (!usual) throw new Error('Belum ada dompet. Buat dulu di aplikasi Finoteku.');
+        return usual;
+      }),
+    };
+  });
   if (problems.length) throw new Error(`Tidak ada yang disimpan.\n${problems.join('\n')}`);
 
   const rows = items.map((item, i) => ({
@@ -240,6 +304,9 @@ export async function recordTransactions(supabase: SupabaseClient, userId: strin
 
   return {
     saved: rows.map((row, i) => ({
+      from_habit: [!items[i].category && 'category', !items[i].wallet && picked[i].habit?.wallet && 'wallet'].filter(Boolean),
+      ...(picked[i].habit && picked[i].habit!.category.id !== row.category_id &&
+        { usual_category: label(picked[i].habit!.category.name, picked[i].habit!.category.parent_name) }),
       id: row.id,
       type: items[i].type,
       amount: row.amount,
