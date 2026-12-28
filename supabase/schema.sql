@@ -230,6 +230,10 @@ BEGIN
     RAISE EXCEPTION 'Not authenticated';
   END IF;
 
+  IF auth.jwt() ->> 'client_id' IS NOT NULL THEN
+    RAISE EXCEPTION 'Connected apps cannot delete the account';
+  END IF;
+
   -- Log the deletion attempt
   RAISE NOTICE 'Starting account deletion for user: %', v_user_id;
 
