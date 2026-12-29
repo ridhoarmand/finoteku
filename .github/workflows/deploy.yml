@@ -9,7 +9,11 @@ on:
   workflow_dispatch: # Memungkinkan trigger manual dari GitHub UI
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
 
     steps:

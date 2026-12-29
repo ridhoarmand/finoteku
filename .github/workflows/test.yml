@@ -1,0 +1,45 @@
+name: Test
+
+# Runs on every branch push, and is called by deploy.yml and release.yml:
+# nothing is deployed or released unless all of it passes.
+on:
+  push:
+    branches-ignore:
+      - master
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  functions:
+    name: Edge functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: '2.7.14'
+      - name: Test
+        run: bun test supabase/functions
+      - name: Type check
+        run: deno check --no-lock supabase/functions/*/index.ts
+
+  app:
+    name: Flutter app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1' # same as release.yml
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

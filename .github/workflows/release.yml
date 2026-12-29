@@ -36,7 +36,11 @@ env:
   RELEASE_CERT_SHA256: 20eac7cd856fbadae61e22bd44064b7fadcc69d55356967e720851df059e29bf
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   build-and-release:
+    needs: test
     name: Build APK & Publish Release
     runs-on: ubuntu-latest
 

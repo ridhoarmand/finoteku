@@ -146,7 +146,11 @@ Secret GitHub: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ANDROID_KEYSTORE_BAS
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Keystore yang sama harus
 dipakai selamanya; tanpa itu update tidak bisa menimpa aplikasi yang sudah terpasang.
 
-**Bot**: push ke `master` yang mengubah `supabase/functions/**` langsung men-deploy keempat function
+**Tes otomatis**: [`test.yml`](.github/workflows/test.yml) menjalankan tes function dan tes aplikasi di
+setiap push ke branch selain `master`, dan sekali lagi sebelum deploy function dan rilis APK. Kalau ada
+yang gagal, tidak ada yang di-deploy atau dirilis.
+
+**Server (bot dan MCP)**: push ke `master` yang mengubah `supabase/functions/**` men-deploy keempat function
 lewat [`deploy.yml`](.github/workflows/deploy.yml) (secret `SUPABASE_ACCESS_TOKEN`,
 `SUPABASE_PROJECT_ID`). Ubah database dan set secret function **sebelum** push. Setelah deploy,
 keempat endpoint harus menjawab 401 tanpa kredensial:
