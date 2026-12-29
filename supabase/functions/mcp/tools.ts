@@ -24,6 +24,7 @@ export interface TransferItem {
   amount: number;
   date?: string;
   notes?: string;
+  allow_duplicate?: boolean;
 }
 export interface ListFilter {
   start?: string;
@@ -259,8 +260,32 @@ export async function getBudgets(supabase: SupabaseClient, userId: string) {
   };
 }
 
-export async function recordTransactions(supabase: SupabaseClient, userId: string, items: RecordItem[]) {
-  const ctx = await loadWithHabits(supabase, userId);
+const DUPLICATE_MINUTES = 10;
+
+/**
+ * What was recorded just now, by anyone: a client that lost the reply sends the same call again.
+ * shortcut: checked before the insert, so two calls at the very same moment both pass;
+ * needs a unique key in the database if that ever happens.
+ */
+async function justRecorded(supabase: SupabaseClient, userId: string, table: 'transactions' | 'transfers') {
+  const since = new Date(Date.now() - DUPLICATE_MINUTES * 60_000).toISOString();
+  const { data, error } = await supabase.from(table).select('*').eq('user_id', userId).gte('created_at', since);
+  if (error) throw new Error(`Tidak ada yang disimpan. ${error.message}`);
+  return data;
+}
+
+const duplicateError = (found: string[]) =>
+  new Error(
+    `Belum ada yang disimpan: sama dengan yang dicatat dalam ${DUPLICATE_MINUTES} menit terakhir.\n${found.join('\n')}\n` +
+      'Kalau ini pengulangan, catatan itu sudah tersimpan: jangan kirim lagi, cukup kirim yang belum tersimpan. ' +
+      'Kalau mungkin memang terjadi dua kali, tanyakan ke pengguna, lalu kirim ulang dengan allow_duplicate: true.',
+  );
+
+export async function recordTransactions(supabase: SupabaseClient, userId: string, items: RecordItem[], allowDuplicate = false) {
+  const [ctx, recent] = await Promise.all([
+    loadWithHabits(supabase, userId),
+    allowDuplicate ? [] : justRecorded(supabase, userId, 'transactions'),
+  ]);
   const problems: string[] = [];
   const attempt = <T>(i: number, pick: () => T): T | undefined => {
     try {
@@ -299,6 +324,17 @@ export async function recordTransactions(supabase: SupabaseClient, userId: strin
     date: item.date ?? ctx.today,
     notes: item.notes ?? null,
   }));
+  // the category is left out: a retry may file the same thing differently
+  const typeOf = (categoryId: string) => ctx.categories.find((c) => c.id === categoryId)?.type;
+  const duplicates = rows.flatMap((row, i) => {
+    const same = recent.find((r) =>
+      Number(r.amount) === row.amount && r.date === row.date && r.wallet_id === row.wallet_id &&
+      noteKey(r.notes ?? '') === noteKey(row.notes ?? '') && typeOf(r.category_id) === items[i].type
+    );
+    return same ? [`#${i + 1}: ${row.notes ?? 'tanpa catatan'}, ${row.amount}, ${picked[i].wallet!.name}, ${row.date} (ID ${same.id})`] : [];
+  });
+  if (duplicates.length) throw duplicateError(duplicates);
+
   const { error } = await supabase.from('transactions').insert(rows); // one statement: all or nothing
   if (error) throw new Error(`Tidak ada yang disimpan. ${error.message}`);
 
@@ -320,12 +356,19 @@ export async function recordTransactions(supabase: SupabaseClient, userId: strin
 }
 
 export async function recordTransfer(supabase: SupabaseClient, userId: string, item: TransferItem) {
-  const ctx = await load(supabase, userId);
+  const [ctx, recent] = await Promise.all([
+    load(supabase, userId),
+    item.allow_duplicate ? [] : justRecorded(supabase, userId, 'transfers'),
+  ]);
   const from = pickWallet(item.from_wallet, ctx.wallets);
   const to = pickWallet(item.to_wallet, ctx.wallets);
   if (from.id === to.id) throw new Error('Dompet asal dan tujuan harus berbeda.');
   const date = item.date ?? ctx.today;
   const notes = item.notes ?? '';
+  const same = recent.find((r) =>
+    Number(r.amount) === item.amount && r.date === date && r.from_wallet_id === from.id && r.to_wallet_id === to.id
+  );
+  if (same) throw duplicateError([`Transfer ${item.amount}, ${from.name} ke ${to.name}, ${date} (ID ${same.id})`]);
   const { data, error } = await createTransfer(supabase, userId, {
     amount: item.amount, date, notes, from_wallet_id: from.id, to_wallet_id: to.id,
     expense_category_id: null, income_category_id: null,

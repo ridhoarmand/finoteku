@@ -11,6 +11,7 @@ let db: Record<string, Row[]>;
 let rpcCalls: Array<{ fn: string; args: Row }>;
 let failInsert = false;
 let failBalances = false;
+let failRecent = false;
 
 function ledger(): Row[] {
   const wallet = (id: string) => db.wallets.find((w) => w.id === id)?.name;
@@ -35,11 +36,12 @@ const like = (pattern: string) =>
 function query(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
   const orders: Array<[string, boolean]> = [];
-  let op = 'select', payload: any = null, from = 0, count = PAGE;
+  let op = 'select', payload: any = null, from = 0, count = PAGE, checksRecent = false;
   const run = () => {
+    if (failRecent && checksRecent) return { data: null, error: { message: 'down' } };
     if (op === 'insert') {
       if (failInsert) return { data: null, error: { message: 'insert failed' } };
-      db[table].push(...payload);
+      db[table].push(...payload.map((r: Row) => ({ created_at: new Date().toISOString(), ...r })));
       for (const t of payload) {
         const sign = db.categories.find((c) => c.id === t.category_id)!.type === 'income' ? 1 : -1;
         db.wallets.find((w) => w.id === t.wallet_id)!.balance += sign * t.amount;
@@ -65,7 +67,7 @@ function query(table: string) {
     select: () => b,
     eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), b),
     neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), b),
-    gte: (k: string, v: string) => (filters.push((r) => r[k] >= v), b),
+    gte: (k: string, v: string) => (checksRecent ||= k === 'created_at', filters.push((r) => r[k] >= v), b),
     lte: (k: string, v: string) => (filters.push((r) => r[k] <= v), b),
     not: (k: string, _op: string, v: unknown) => (filters.push((r) => r[k] !== v), b),
     in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), b),
@@ -87,7 +89,8 @@ const sb = {
   rpc: (fn: string, args: Row) => {
     rpcCalls.push({ fn, args });
     if (fn === 'create_wallet_transfer') {
-      db.transfers.push({ id: 'tr-new', user_id: ME, from: args.p_from_wallet_id, to: args.p_to_wallet_id, amount: args.p_amount, date: args.p_date, notes: args.p_notes });
+      db.transfers.push({ id: 'tr-new', user_id: ME, from: args.p_from_wallet_id, to: args.p_to_wallet_id, amount: args.p_amount, date: args.p_date, notes: args.p_notes,
+        from_wallet_id: args.p_from_wallet_id, to_wallet_id: args.p_to_wallet_id, created_at: new Date().toISOString() });
       return Promise.resolve({ data: 'tr-new', error: null });
     }
     if (fn === 'get_budget_progress') {
@@ -108,7 +111,7 @@ const tx = (id: string, o: Row = {}): Row => ({ id, user_id: ME, wallet_id: 'cas
 const balance = (id: string) => db.wallets.find((w) => w.id === id)!.balance;
 
 beforeEach(() => {
-  failInsert = failBalances = false;
+  failInsert = failBalances = failRecent = false;
   rpcCalls = [];
   const cat = (id: string, name: string, type: string, parent_id: string | null = null) => ({ id, name, type, parent_id, user_id: ME, is_hidden: false });
   db = {
@@ -309,4 +312,43 @@ test('record: no category and no habit is asked, not guessed; one earlier note i
   db.transactions.push(past('bensin', 'rumah', 'bca', 2));
   await expect(tools.recordTransactions(sb, ME, [{ type: 'income', amount: 1000, notes: 'bensin' }])).rejects.toThrow('Kategori belum disebut');
   expect(db.transactions).toHaveLength(2);
+});
+
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+const coffee = { type: 'expense' as const, amount: 15000, category: 'Kopi', wallet: 'GoPay', notes: 'kopi susu' };
+
+test('duplicate: a repeated call saves nothing, names the entry, and is saved once confirmed', async () => {
+  const { saved } = await tools.recordTransactions(sb, ME, [coffee]);
+  // a retry may word the note or file it a little differently
+  const again = [{ ...coffee, notes: 'Beli kopi susu', category: 'Makan' }, { ...coffee, amount: 7000 }];
+  await expect(tools.recordTransactions(sb, ME, again)).rejects.toThrow(new RegExp(`Belum ada yang disimpan[^]*#1[^]*${saved[0].id}[^]*allow_duplicate`));
+  expect(db.transactions).toHaveLength(1);
+  await tools.recordTransactions(sb, ME, again, true);
+  expect(db.transactions).toHaveLength(3);
+});
+
+test('duplicate: any real difference, an older entry, or two in one message are saved', async () => {
+  const row = { amount: 15000, date: TODAY, wallet_id: 'gopay' };
+  db.transactions = [tx('old', { ...row, created_at: minutesAgo(11) }), tx('x', { ...row, user_id: 'u2', created_at: minutesAgo(1) })];
+  await tools.recordTransactions(sb, ME, [coffee, coffee]);
+  for (const other of [{ amount: 15001 }, { wallet: 'BCA' }, { date: '2026-12-01' }, { notes: 'teh' }, { type: 'income' as const, category: 'Gaji' }]) {
+    await tools.recordTransactions(sb, ME, [{ ...coffee, ...other }]);
+  }
+  expect(db.transactions).toHaveLength(9);
+});
+
+test('duplicate: a transfer repeated the same way is held too, the way back is not', async () => {
+  const move = { from_wallet: 'bca', to_wallet: 'gopay', amount: 100000 };
+  await tools.recordTransfer(sb, ME, move);
+  await expect(tools.recordTransfer(sb, ME, move)).rejects.toThrow(/Belum ada yang disimpan[^]*tr-new[^]*allow_duplicate/);
+  await tools.recordTransfer(sb, ME, { from_wallet: 'gopay', to_wallet: 'bca', amount: 100000 });
+  await tools.recordTransfer(sb, ME, { ...move, allow_duplicate: true });
+  expect(db.transfers).toHaveLength(3);
+});
+
+test('duplicate: when the check itself fails nothing is saved', async () => {
+  failRecent = true;
+  await expect(tools.recordTransactions(sb, ME, [coffee])).rejects.toThrow('Tidak ada yang disimpan');
+  await expect(tools.recordTransfer(sb, ME, { from_wallet: 'bca', to_wallet: 'gopay', amount: 1 })).rejects.toThrow('Tidak ada yang disimpan');
+  expect([...db.transactions, ...db.transfers]).toEqual([]);
 });

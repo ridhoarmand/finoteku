@@ -19,7 +19,7 @@ const INSTRUCTIONS =
 - Supaya pencatatan konsisten: ikuti rules (aturan tertulis pengguna) lebih dulu, lalu habits (catatan yang berulang beserta kategori dan dompet biasanya). Untuk catatan yang mirip tapi tidak sama, tiru kebiasaan yang paling dekat dan pakai gaya catatan yang sama: pendek, tanpa nominal atau nama dompet.
 - Kalau dompet tidak disebut, kosongkan wallet: server memakai dompet yang biasa dipakai untuk catatan itu, atau dompet tunai. Selalu beri tahu pengguna dompet dan kategori yang dipakai.
 - Kalau hasil record_transactions berisi usual_category, beri tahu pengguna bahwa biasanya catatan itu masuk ke kategori tersebut dan tawarkan untuk mengubahnya.
-- Kalau pencatatan gagal tanpa jawaban yang jelas, cek list_transactions sebelum mencoba lagi supaya tidak tercatat dua kali.
+- Kalau pencatatan gagal tanpa jawaban yang jelas, cek list_transactions sebelum mencoba lagi. Server menahan catatan yang sama persis dengan yang baru dicatat; pakai allow_duplicate hanya setelah pengguna memastikan itu memang transaksi kedua.
 - Minta persetujuan pengguna sebelum menghapus.`;
 
 const date = z.iso.date().describe('Tanggal, YYYY-MM-DD');
@@ -28,6 +28,8 @@ const type = z.enum(['income', 'expense']).describe('income = pemasukan, expense
 const wallet = z.string().min(1).max(100).describe('Nama dompet dari get_context');
 const category = z.string().min(1).max(200).describe('Nama kategori dari get_context, atau "Induk > Kategori" kalau namanya dipakai dua kali');
 const notes = z.string().max(500).describe('Catatan singkat, misalnya "kopi susu"');
+const allowDuplicate = z.boolean().optional()
+  .describe('Isi true hanya setelah pengguna memastikan ini transaksi kedua, bukan pengulangan');
 const id = z.uuid().describe('ID dari hasil record_transactions, record_transfer, atau list_transactions');
 
 const READ = { readOnlyHint: true, openWorldHint: false };
@@ -44,7 +46,7 @@ Deno.serve(
       const userId = userClaims!.id; // auth: 'user' never gets here without one
 
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'finoteku', version: '0.3.0' }, { instructions: INSTRUCTIONS });
+        const server = new McpServer({ name: 'finoteku', version: '0.4.0' }, { instructions: INSTRUCTIONS });
 
         server.registerTool('get_context', {
           title: 'Dompet, saldo, kategori, dan kebiasaan',
@@ -94,9 +96,10 @@ Deno.serve(
               date: date.optional(),
               notes: notes.optional(),
             })).min(1).max(50),
+            allow_duplicate: allowDuplicate,
           }),
           annotations: ADD,
-        }, async ({ items }) => json(await tools.recordTransactions(db, userId, items)));
+        }, async (input) => json(await tools.recordTransactions(db, userId, input.items, input.allow_duplicate)));
 
         server.registerTool('record_transfer', {
           title: 'Catat pindah uang antar dompet',
@@ -107,6 +110,7 @@ Deno.serve(
             amount,
             date: date.optional(),
             notes: notes.optional(),
+            allow_duplicate: allowDuplicate,
           }),
           annotations: ADD,
         }, async (input) => json(await tools.recordTransfer(db, userId, input)));
