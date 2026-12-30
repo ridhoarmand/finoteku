@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:finoteku/theme/ph_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,13 +32,6 @@ class PreferencesSettingsWidget extends ConsumerWidget {
           subtitle: t('notifications_sub'),
           onTap: () => context.push('/account/notifications'),
         ),
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-          SettingsTileWidget(
-            icon: PhRegular.bellRinging,
-            title: t('nr_title'),
-            subtitle: t('nr_sub'),
-            onTap: () => context.push('/account/notif-reader'),
-          ),
         SettingsTileWidget(
           icon: PhRegular.globe,
           title: t('language'),

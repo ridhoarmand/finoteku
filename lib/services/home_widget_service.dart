@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener, ValueNotifier, 
 import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
 
-import '../features/notif_reader/notif_offer.dart';
 import '../core/logging/logger.dart';
 import '../models/category.dart';
 import '../models/ledger_entry.dart';
@@ -122,7 +121,6 @@ class HomeWidgetService {
   /// [listenForAdd] once the app can navigate: at a cold start the tap arrives during
   /// the splash, long before the shell exists.
   static final _wantsAdd = ValueNotifier(false);
-  static NotifOffer? _offer; // what to fill in, when the tap was "Catat" on a notification offer
   static bool _addListener = false;
 
   /// Call once in main(), before runApp, so no "+ Catat" tap is missed: checks now
@@ -140,11 +138,7 @@ class HomeWidgetService {
       final at = await HomeWidget.getWidgetData<int>(_addKey);
       if (at == null) return;
       await HomeWidget.saveWidgetData<int>(_addKey, null);
-      final offer = await HomeWidget.getWidgetData<String>('add_offer');
-      await HomeWidget.saveWidgetData<String>('add_offer', null);
-      if (DateTime.now().millisecondsSinceEpoch - at >= 30000) return;
-      _offer = offer == null ? null : NotifOffer.fromJson(jsonDecode(offer) as Map<String, dynamic>);
-      _wantsAdd.value = true;
+      if (DateTime.now().millisecondsSinceEpoch - at < 30000) _wantsAdd.value = true;
     } catch (e) {
       AppLogger.e('home widget add check failed', error: e);
     }
@@ -154,14 +148,13 @@ class HomeWidgetService {
 
   /// Runs [openAdd] for each pending "+ Catat" tap, now and later. Call where the app can
   /// navigate (signed in, router ready). Once per process.
-  static void listenForAdd(void Function(NotifOffer?) openAdd) {
+  static void listenForAdd(void Function() openAdd) {
     if (!_android || _addListener) return;
     _addListener = true;
     void check() {
       if (!_wantsAdd.value) return;
       _wantsAdd.value = false;
-      final offer = _offer;
-      WidgetsBinding.instance.addPostFrameCallback((_) => openAdd(offer));
+      WidgetsBinding.instance.addPostFrameCallback((_) => openAdd());
     }
 
     _wantsAdd.addListener(check);

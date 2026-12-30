@@ -17,7 +17,6 @@ import '../../features/notification/i18n/strings.dart' as notification_i18n;
 import '../../features/budget/i18n/strings.dart' as budget_i18n;
 import '../../features/subscription/i18n/strings.dart' as subscription_i18n;
 import '../../features/debt/i18n/strings.dart' as debt_i18n;
-import '../../features/notif_reader/i18n/strings.dart' as notif_reader_i18n;
 
 typedef StrMap = Map<String, String>;
 
@@ -39,7 +38,6 @@ final Map<String, StrMap> _strings = {
     ...budget_i18n.budgetStringsEn,
     ...subscription_i18n.subscriptionStringsEn,
     ...debt_i18n.debtStringsEn,
-    ...notif_reader_i18n.notifReaderStringsEn,
   },
   'id': {
     // Merge all feature strings (ID)
@@ -58,7 +56,6 @@ final Map<String, StrMap> _strings = {
     ...budget_i18n.budgetStringsId,
     ...subscription_i18n.subscriptionStringsId,
     ...debt_i18n.debtStringsId,
-    ...notif_reader_i18n.notifReaderStringsId,
   },
 };
 

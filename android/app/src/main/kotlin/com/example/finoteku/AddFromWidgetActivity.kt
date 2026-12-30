@@ -15,14 +15,7 @@ import es.antonborri.home_widget.HomeWidgetPlugin
 class AddFromWidgetActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // "Catat" on an offer from a notification (OfferUi.kt) brings what to fill in
-        val id = intent.getLongExtra(OfferUi.EXTRA_ID, 0)
-        val offer = if (id == 0L) null else OfferStore.setState(this, id, Offer.OPENED)
-        if (id != 0L) OfferUi.cancel(this, id)
-        HomeWidgetPlugin.getData(this).edit()
-            .putLong(KEY, System.currentTimeMillis())
-            .putString(KEY_OFFER, offer?.let { OfferStore.write(it).toString() })
-            .commit()
+        HomeWidgetPlugin.getData(this).edit().putLong(KEY, System.currentTimeMillis()).commit()
         startActivity(
             Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_MAIN)
@@ -34,6 +27,5 @@ class AddFromWidgetActivity : Activity() {
 
     companion object {
         const val KEY = "add_requested_at"
-        const val KEY_OFFER = "add_offer"
     }
 }

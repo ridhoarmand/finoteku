@@ -3,21 +3,18 @@ import 'package:finoteku/services/app_update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('each APK kind updates to its own kind, for the phone ABI', () {
-    String url(List<String> names, {required bool notif, String abi = 'arm64-v8a'}) => AppRelease.fromGitHubJson(
+  test('the update is the APK for the phone ABI, never a "-notif" one from an old release', () {
+    String url(List<String> names, {String abi = 'arm64-v8a'}) => AppRelease.fromGitHubJson(
       {
         'tag_name': 'v1.0.0',
         'assets': [for (final n in names) {'name': n, 'browser_download_url': n}],
       },
       abis: [abi],
-      notif: notif,
     ).downloadUrl;
     // "-notif" listed first, so a loose match would pick it
-    const all = ['f-arm64-v8a-notif.apk', 'f-armeabi-v7a-notif.apk', 'f-arm64-v8a.apk', 'f-universal.apk'];
-    expect(url(all, notif: false), 'f-arm64-v8a.apk');
-    expect(url(all, notif: true), 'f-arm64-v8a-notif.apk');
-    expect(url(all, notif: false, abi: 'x86'), 'f-universal.apk');
-    expect(url(all, notif: true, abi: 'x86'), 'f-universal.apk');
+    const all = ['f-arm64-v8a-notif.apk', 'f-arm64-v8a.apk', 'f-universal.apk'];
+    expect(url(all), 'f-arm64-v8a.apk');
+    expect(url(all, abi: 'x86'), 'f-universal.apk');
   });
 
   test('version names compare part by part, not as text', () {

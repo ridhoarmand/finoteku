@@ -25,20 +25,17 @@ import '../../transfer/models/transfer.dart' as transfer_model;
 import '../../transfer/screens/transfer_detail_screen.dart'; // Import untuk transferByIdProvider
 import '../utils/transaction_screen_helpers.dart';
 import '../../../utils/keyboard.dart';
-import '../../notif_reader/notif_offer.dart';
 
 class AddEditTransactionScreen extends ConsumerStatefulWidget {
   final Transaction? initialTransaction;
   final transfer_model.Transfer? initialTransfer;
   final Wallet? wallet; // new transaction from a wallet's page: start on that wallet
-  final NotifOffer? offer; // new transaction read from a bank notification: filled in, not saved
 
   const AddEditTransactionScreen({
     super.key,
     this.initialTransaction,
     this.initialTransfer,
     this.wallet,
-    this.offer,
   }) : assert(
          (initialTransaction != null) ^ (initialTransfer != null) ||
              (initialTransaction == null && initialTransfer == null),
@@ -63,19 +60,11 @@ class _AddEditTransactionScreenState
   Wallet? _toWallet; // destination wallet when transfer
   bool _isTransfer = false;
   bool _isLoading = false;
-  bool _alreadyRecorded = false; // [offer] matches something saved that day
 
   @override
   void initState() {
     super.initState();
     _selectedWallet = widget.wallet;
-    if (widget.offer case final o?) {
-      _amountController.text = _formatWithThousandSeparator('${o.amount}');
-      _notesController.text = o.merchant ?? '';
-      _selectedDate = o.time;
-      _isTransfer = o.isTransfer;
-      _loadOffer(o);
-    }
 
     // If editing existing transaction, populate fields
     if (widget.initialTransaction != null) {
@@ -173,25 +162,6 @@ class _AddEditTransactionScreenState
     }
   }
 
-  Future<void> _loadOffer(NotifOffer o) async {
-    final userId = SupabaseService.currentUser?.id;
-    if (userId == null) return;
-    try {
-      final wallets = await ref.read(walletsProvider(userId).future);
-      if (!mounted) return;
-      setState(() {
-        _selectedWallet ??= walletFor(o.slug, o.name, wallets);
-        if (o.isTransfer) _toWallet ??= walletFor(o.toSlug!, o.toName!, wallets);
-      });
-      final entries = await ref
-          .read(transactionRepositoryProvider)
-          .getLedgerEntries(userId, startDate: DateTime(o.time.year, o.time.month, o.time.day));
-      if (mounted) setState(() => _alreadyRecorded = alreadyRecorded(o, entries));
-    } catch (_) {
-      // offline: the form still works, the user picks the wallet
-    }
-  }
-
   Future<void> _loadInitialTransferData() async {
     final user = ref.read(currentUserProvider).value;
     if (user == null) return;
@@ -278,10 +248,6 @@ class _AddEditTransactionScreenState
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              if (widget.offer case final o?) ...[
-                _OfferNote(offer: o, alreadyRecorded: _alreadyRecorded),
-                const SizedBox(height: 12),
-              ],
               if (widget.initialTransfer == null && widget.initialTransaction == null) ...[
                 _buildModeSwitch(),
                 const SizedBox(height: 20),
@@ -495,7 +461,7 @@ class _AddEditTransactionScreenState
     _unfocus();
     context
         .push(
-          '/categories/select?userId=${user.id}&title=${Uri.encodeComponent(ref.tr(context, 'select_category_title'))}${widget.offer?.out == false ? '&income=1' : ''}',
+          '/categories/select?userId=${user.id}&title=${Uri.encodeComponent(ref.tr(context, 'select_category_title'))}',
         )
         .then((result) {
           if (result != null && result is Category) {
@@ -766,33 +732,6 @@ class _AddEditTransactionScreenState
 }
 
 // --- Extracted Section Widgets ---
-
-/// Where the filled-in values came from, or a warning that they seem to be saved already.
-class _OfferNote extends ConsumerWidget {
-  final NotifOffer offer;
-  final bool alreadyRecorded;
-  const _OfferNote({required this.offer, required this.alreadyRecorded});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final color = alreadyRecorded ? theme.colorScheme.error : context.colors.muted;
-    return Row(
-      children: [
-        Icon(alreadyRecorded ? PhRegular.warningCircle : PhRegular.bell, size: 18, color: color),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            alreadyRecorded
-                ? ref.tr(context, 'nr_already')
-                : ref.tr(context, 'nr_from').replaceAll('{name}', offer.name),
-            style: theme.textTheme.bodySmall?.copyWith(color: color),
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 /// One row of the details card: icon, small label, value (or a muted "Pilih").
 class _FieldRow extends ConsumerWidget {
