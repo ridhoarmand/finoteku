@@ -25,8 +25,10 @@ class TransactionScreen extends ConsumerStatefulWidget {
 }
 
 class _TransactionScreenState extends ConsumerState<TransactionScreen> {
-  final _search = TextEditingController();
-  bool _searching = false;
+  // the filter outlives this screen (switching tabs disposes it), so the search box starts from it
+  late final _search = TextEditingController(text: ref.read(transactionFilterProvider).query);
+  late bool _searching = _search.text.isNotEmpty;
+  final _refresh = GlobalKey<RefreshIndicatorState>();
 
   @override
   void dispose() {
@@ -38,6 +40,11 @@ class _TransactionScreenState extends ConsumerState<TransactionScreen> {
     _search.clear();
     ref.read(transactionFilterProvider.notifier).update((x) => x.copyWith(query: ''));
     setState(() => _searching = false);
+  }
+
+  void _resetAll() {
+    ref.read(transactionFilterProvider.notifier).reset();
+    _closeSearch();
   }
 
   @override
@@ -59,6 +66,8 @@ class _TransactionScreenState extends ConsumerState<TransactionScreen> {
 
     Future<void> refresh() async {
       ref.read(transactionRefreshTriggerProvider.notifier).bump();
+      refreshWalletProviders(ref);
+      refreshCategoryProviders(ref);
       await ref.read(ledgerEntriesProvider(args).future).catchError((_) => <LedgerEntry>[]);
     }
 
@@ -72,7 +81,7 @@ class _TransactionScreenState extends ConsumerState<TransactionScreen> {
       final all = end == null ? ledgerAsync.value! : ledgerAsync.value!.where((e) => !e.date.isAfter(end)).toList();
       final shown = applyTxFilter(all, f, categories, wallets);
       body = shown.isEmpty
-          ? _Empty(filtered: all.isNotEmpty || f.activeCount > 0 || f.query.isNotEmpty)
+          ? _Empty(filtered: all.isNotEmpty || f.activeCount > 0 || f.query.isNotEmpty, onReset: _resetAll)
           : LedgerList(
               entries: shown,
               categories: categories,
@@ -90,7 +99,7 @@ class _TransactionScreenState extends ConsumerState<TransactionScreen> {
         title: _searching
             ? TextField(
                 controller: _search,
-                autofocus: true,
+                autofocus: _search.text.isEmpty, // no keyboard when coming back to a search
                 textInputAction: TextInputAction.search,
                 onChanged: (v) => ref.read(transactionFilterProvider.notifier).update((x) => x.copyWith(query: v)),
                 decoration: InputDecoration(
@@ -102,6 +111,11 @@ class _TransactionScreenState extends ConsumerState<TransactionScreen> {
             : Text(ref.tr(context, 'transactions_title'), style: theme.textTheme.headlineSmall),
         actions: [
           IconButton(
+            tooltip: ref.tr(context, 'refresh'),
+            onPressed: () => _refresh.currentState?.show(), // same spinner as pulling the list down
+            icon: const Icon(PhRegular.arrowClockwise),
+          ),
+          IconButton(
             tooltip: ref.tr(context, _searching ? 'tx_search_close' : 'search_transactions'),
             onPressed: _searching ? _closeSearch : () => setState(() => _searching = true),
             icon: Icon(_searching ? PhRegular.x : PhRegular.magnifyingGlass),
@@ -112,7 +126,7 @@ class _TransactionScreenState extends ConsumerState<TransactionScreen> {
       body: Column(
         children: [
           TransactionFilterBar(categories: categories, wallets: wallets),
-          Expanded(child: RefreshIndicator(onRefresh: refresh, child: body)),
+          Expanded(child: RefreshIndicator(key: _refresh, onRefresh: refresh, child: body)),
         ],
       ),
     );
@@ -151,7 +165,8 @@ class _Summary extends ConsumerWidget {
 class _Empty extends ConsumerWidget {
   /// true: the period has data but filters/search hide it; false: nothing in the period.
   final bool filtered;
-  const _Empty({required this.filtered});
+  final VoidCallback onReset;
+  const _Empty({required this.filtered, required this.onReset});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -176,7 +191,7 @@ class _Empty extends ConsumerWidget {
           const SizedBox(height: 16),
           Center(
             child: OutlinedButton(
-              onPressed: () => ref.read(transactionFilterProvider.notifier).update((_) => const TxFilter()),
+              onPressed: onReset,
               child: Text(ref.tr(context, 'reset')),
             ),
           ),

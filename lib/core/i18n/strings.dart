@@ -20,6 +20,7 @@ const Map<String, String> coreStringsEn = {
   'edit': 'Edit',
   'delete': 'Delete',
   'retry': 'Retry',
+  'refresh': 'Refresh',
   'dismiss': 'Dismiss',
   'see_all': 'See all',
 
@@ -106,6 +107,7 @@ const Map<String, String> coreStringsId = {
   'edit': 'Ubah',
   'delete': 'Hapus',
   'retry': 'Coba Lagi',
+  'refresh': 'Muat ulang',
   'dismiss': 'Tutup',
   'see_all': 'Lihat semua',
 

@@ -29,7 +29,7 @@ class TransactionFilterBar extends ConsumerWidget {
     final category = categories.where((c) => c.id == f.categoryId).firstOrNull;
     final wallet = wallets.where((w) => w.id == f.walletId).firstOrNull;
 
-    final chips = <Widget>[
+    final chips = [
       FilterChipButton(
         icon: PhRegular.calendarBlank,
         label: _periodLabel(context, ref, f),
@@ -46,8 +46,8 @@ class TransactionFilterBar extends ConsumerWidget {
         clearTooltip: clear(tr('tx_kind')),
       ),
       FilterChipButton(
-        label: wallet?.name ?? tr('tx_wallet_any'),
-        active: wallet != null,
+        label: wallet?.name ?? tr(f.walletId == null ? 'tx_wallet_any' : 'wallet_unknown'),
+        active: f.walletId != null,
         onTap: () async {
           final pick = await showWalletPicker(context, wallets: wallets, selectedId: f.walletId);
           if (pick != null) n.update((x) => x.copyWith(walletId: pick.walletId));
@@ -56,23 +56,30 @@ class TransactionFilterBar extends ConsumerWidget {
         clearTooltip: clear(tr('tx_wallet_any')),
       ),
       FilterChipButton(
-        label: category?.name ?? tr('tx_category_any'),
-        active: category != null,
+        label: category?.name ?? tr(f.categoryId == null ? 'tx_category_any' : 'uncategorized'),
+        active: f.categoryId != null,
         onTap: () => _pickCategory(context, ref, f),
         onClear: () => n.update((x) => x.copyWith(categoryId: null)),
         clearTooltip: clear(tr('tx_category_any')),
       ),
-      if (f.activeCount > 1) TextButton(onPressed: n.reset, child: Text(tr('reset'))),
+    ];
+    final active = chips.where((c) => c.active).toList();
+    // active ones first, so none is filtering from beyond the edge of the screen
+    final row = <Widget>[
+      ...active,
+      ...chips.where((c) => !c.active),
+      if (active.length > 1) TextButton(onPressed: n.reset, child: Text(tr('reset'))),
     ];
 
     return SizedBox(
       height: 48,
       child: ListView.separated(
+        key: ValueKey((f.period, f.kind, f.walletId, f.categoryId)), // back to the start on a change
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        itemCount: chips.length,
+        itemCount: row.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) => chips[i],
+        itemBuilder: (_, i) => row[i],
       ),
     );
   }
