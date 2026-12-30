@@ -72,7 +72,8 @@ class DebtsScreen extends ConsumerWidget {
     final day = DateFormat('d MMM y', Localizations.localeOf(context).toLanguageTag());
     final today = DateUtils.dateOnly(DateTime.now());
 
-    Widget total(String key, double v, Color c) => Expanded(
+    // who owes whom is said in words: green and red are kept for money in and out
+    Widget total(String key, double v) => Expanded(
       child: Card(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -80,11 +81,7 @@ class DebtsScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(tr(key), style: theme.textTheme.labelMedium?.copyWith(color: muted)),
-              AmountText(
-                v,
-                hidden: !visible,
-                style: theme.textTheme.titleLarge?.copyWith(color: c),
-              ),
+              AmountText(v, hidden: !visible, style: theme.textTheme.titleLarge),
             ],
           ),
         ),
@@ -102,9 +99,9 @@ class DebtsScreen extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      total('debt_total_owed_me', owedMe, context.colors.income),
+                      total('debt_total_owed_me', owedMe),
                       const SizedBox(width: 12),
-                      total('debt_total_i_owe', iOwe, context.colors.expense),
+                      total('debt_total_i_owe', iOwe),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -140,8 +137,7 @@ class DebtsScreen extends ConsumerWidget {
                                 ),
                               ),
                               leading: CircleAvatar(
-                                backgroundColor: (p.balance >= 0 ? context.colors.income : context.colors.expense)
-                                    .withValues(alpha: p.balance == 0 ? 0.08 : 0.16),
+                                backgroundColor: context.colors.sunken,
                                 child: Text(
                                   p.name.characters.first.toUpperCase(),
                                   style: TextStyle(color: p.balance == 0 ? muted : null, fontWeight: FontWeight.w700),
@@ -165,10 +161,7 @@ class DebtsScreen extends ConsumerWidget {
                                   : AmountText(
                                       p.balance.abs(),
                                       hidden: !visible,
-                                      style: theme.textTheme.titleSmall?.copyWith(
-                                        color: p.balance > 0 ? context.colors.income : context.colors.expense,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                                     ),
                             ),
                         ],

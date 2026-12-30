@@ -22,7 +22,11 @@ class DebtFormScreen extends ConsumerStatefulWidget {
   final bool out;
   final Wallet? person;
   final OldDebtTx? old;
-  const DebtFormScreen({super.key, required this.out, this.person, this.old});
+
+  /// Set when this is a tab of "Tambah transaksi": the tabs, and what was filled in there.
+  /// The two controllers stay the caller's.
+  final ({Widget tabs, TextEditingController amount, TextEditingController notes, Wallet? wallet, DateTime date})? inAdd;
+  const DebtFormScreen({super.key, required this.out, this.person, this.old, this.inAdd});
 
   @override
   ConsumerState<DebtFormScreen> createState() => _DebtFormScreenState();
@@ -31,9 +35,9 @@ class DebtFormScreen extends ConsumerStatefulWidget {
 class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
   final _formKey = GlobalKey<FormState>();
   TextEditingController? _nameField; // Autocomplete's own field
-  final _amount = TextEditingController();
+  late final _amount = widget.inAdd?.amount ?? TextEditingController();
   final _amountFocus = FocusNode();
-  final _notes = TextEditingController();
+  late final _notes = widget.inAdd?.notes ?? TextEditingController();
   late bool _out = widget.out;
   late DateTime _date;
   DateTime? _due;
@@ -45,8 +49,8 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
     super.initState();
     final o = widget.old;
     final p = widget.person;
-    _date = o?.date ?? DateTime.now();
-    _walletId = o?.walletId;
+    _date = o?.date ?? widget.inAdd?.date ?? DateTime.now();
+    _walletId = o?.walletId ?? widget.inAdd?.wallet?.id;
     _due = p?.dueDate;
     if (o != null) {
       _amount.text = CurrencyFormatter.formatForInput(o.amount);
@@ -56,9 +60,11 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
 
   @override
   void dispose() {
-    _amount.dispose();
+    if (widget.inAdd == null) {
+      _amount.dispose();
+      _notes.dispose();
+    }
     _amountFocus.dispose();
-    _notes.dispose();
     super.dispose();
   }
 
@@ -147,12 +153,15 @@ class _DebtFormScreenState extends ConsumerState<DebtFormScreen> {
     final before = _person(people)?.balance ?? 0;
 
     return Scaffold(
-      appBar: AppBar(title: Text(tr(widget.old == null ? 'debt_title' : 'debt_move_old'))),
+      appBar: AppBar(title: Text(
+          tr(widget.inAdd != null ? 'add_transaction_title' : widget.old == null ? 'debt_title' : 'debt_move_old'),
+        )),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
+            if (widget.inAdd case final add?) ...[add.tabs, const SizedBox(height: 12)],
             // moving an old transaction keeps its direction
             if (widget.old == null) ...[
               SegmentedButton<bool>(

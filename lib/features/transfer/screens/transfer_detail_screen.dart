@@ -13,6 +13,7 @@ import '../../transaction/providers/transaction_providers.dart'; // Tambahkan un
 import '../models/transfer.dart';
 import '../services/transfer_service.dart';
 import '../../transaction/screens/add_edit_transaction_screen.dart';
+import '../../transaction/widgets/ledger_list.dart';
 
 // Provider for transfer details
 final transferByIdProvider =
@@ -101,6 +102,7 @@ class TransferDetailScreen extends ConsumerWidget {
     final to = wallets.where((w) => w.id == transfer.toWalletId).firstOrNull;
     final unknown = ref.tr(context, 'wallet_unknown');
     final hasNotes = transfer.notes?.trim().isNotEmpty ?? false;
+    final look = transferLook(context, from, to);
 
     Widget row(String label, String value, Widget leading) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -133,17 +135,18 @@ class TransferDetailScreen extends ConsumerWidget {
       children: [
         Align(
           alignment: Alignment.centerLeft,
-          child: IconTile(PhRegular.arrowsLeftRight, color: theme.colorScheme.primary, size: 48, radius: AppTheme.rCard),
+          child: IconTile(look.icon, color: look.color, size: 48, radius: AppTheme.rCard),
         ),
         const SizedBox(height: 16),
         Text(
-          hasNotes ? transfer.notes!.trim() : ref.tr(context, 'transfer'),
+          hasNotes ? transfer.notes!.trim() : ref.tr(context, look.titleKey),
           style: theme.textTheme.titleLarge,
         ),
         const SizedBox(height: 4),
         AmountText(
           transfer.amount,
-          tone: AmountTone.transfer,
+          tone: look.tone,
+          signed: look.tone != AmountTone.transfer,
           style: theme.textTheme.displaySmall,
         ),
         const SizedBox(height: 4),

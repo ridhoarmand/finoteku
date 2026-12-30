@@ -1,11 +1,17 @@
+import 'package:finoteku/features/category/providers/category_providers.dart';
 import 'package:finoteku/features/debt/debt_service.dart';
 import 'package:finoteku/features/debt/screens/debt_form_screen.dart';
+import 'package:finoteku/features/debt/screens/debts_screen.dart';
 import 'package:finoteku/features/subscription/bill_reminders.dart';
+import 'package:finoteku/features/transaction/screens/add_edit_transaction_screen.dart';
+import 'package:finoteku/features/transaction/widgets/ledger_list.dart';
 import 'package:finoteku/features/wallet/providers/wallet_providers.dart';
 import 'package:finoteku/models/category.dart';
+import 'package:finoteku/models/ledger_entry.dart';
 import 'package:finoteku/models/wallet.dart';
 import 'package:finoteku/services/supabase_service.dart';
 import 'package:finoteku/theme/app_theme.dart';
+import 'package:finoteku/widgets/amount_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,6 +115,96 @@ void main() {
     await t.tap(find.text('Money out'));
     await t.pumpAndSettle();
     expect(find.textContaining('250.000'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('history: money out to a person is minus/red, money in is plus/green', (t) async {
+    final budi = person('Budi', 50000);
+    final bca = Wallet(id: 'bca', userId: 'u', name: 'BCA', balance: 0, createdAt: _t, updatedAt: _t);
+    // seen from the person's side, so the ledger's own sign is the opposite of mine
+    LedgerEntry move(String id, String kind) => LedgerEntry(
+      entryId: id, userId: 'u', walletId: budi.id, amount: 100, signedAmount: kind == 'transfer_in' ? 100 : -100,
+      date: _t, kind: kind, transferId: id, counterpartWalletId: 'bca',
+    );
+    await t.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: LedgerList(
+              entries: [move('lent', 'transfer_in'), move('repaid', 'transfer_out')],
+              categories: const [],
+              wallets: [budi, bca],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    AmountText amount(String title) => t.widget(
+      find.descendant(of: find.widgetWithText(InkWell, title), matching: find.byType(AmountText)),
+    );
+    expect((amount('Money out').tone, amount('Money out').signed), (AmountTone.expense, true));
+    expect((amount('Money in').tone, amount('Money in').signed), (AmountTone.income, true));
+  });
+
+  testWidgets('list: what someone owes is not green, green means money in', (t) async {
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWith(
+            (_) => Stream.value(
+              const User(id: 'u', appMetadata: {}, userMetadata: {}, aud: '', createdAt: '2026-01-01T00:00:00Z'),
+            ),
+          ),
+          walletsProvider('u').overrideWith((_) async => [person('Budi', 200000), person('Ani', -50000)]),
+          oldDebtTransactionsProvider('u').overrideWith((_) async => const []),
+        ],
+        child: MaterialApp(theme: AppTheme.light(), home: const DebtsScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    final colors = t.element(find.byType(DebtsScreen)).colors;
+    final amounts = t.widgetList<AmountText>(find.byType(AmountText)).toList();
+    expect(amounts, hasLength(4)); // two totals, two people
+    for (final a in amounts) {
+      expect(a.style?.color, isNot(anyOf(colors.income, colors.expense)));
+    }
+  });
+
+  testWidgets('add transaction: a debt tab, starting at money in, that keeps what was typed', (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWith(
+            (_) => Stream.value(
+              const User(id: 'u', appMetadata: {}, userMetadata: {}, aud: '', createdAt: '2026-01-01T00:00:00Z'),
+            ),
+          ),
+          walletsProvider('u').overrideWith((_) async => [person('Budi', 100000)]),
+          activeWalletsProvider('u').overrideWith((_) async => const []),
+          categoriesProvider('u').overrideWith((_) async => const []),
+          categoriesAllProvider('u').overrideWith((_) async => const []),
+        ],
+        child: MaterialApp(theme: AppTheme.light(), home: const AddEditTransactionScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(EditableText).first, '30000');
+    await t.tap(find.text('Debts & loans'));
+    await t.pumpAndSettle();
+    expect(find.byType(DebtFormScreen), findsOneWidget);
+    expect(find.textContaining('After this: You owe'), findsOneWidget); // money in, amount carried over
+    expect(find.text('30.000'), findsOneWidget);
+
+    await t.enterText(find.byType(EditableText).at(1), '45000');
+    await t.tap(find.text('Transaction'));
+    await t.pumpAndSettle();
+    expect(find.byType(DebtFormScreen), findsNothing);
+    expect(find.text('45.000'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

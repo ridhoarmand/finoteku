@@ -19,12 +19,15 @@ import '../../../core/localization/app_localizations.dart';
 import '../widgets/date_section.dart';
 import '../widgets/amount_section.dart';
 import '../widgets/notes_section.dart';
+import '../../debt/screens/debt_form_screen.dart';
 import '../../transfer/services/transfer_service.dart';
 import '../../transfer/models/transfer_models.dart';
 import '../../transfer/models/transfer.dart' as transfer_model;
 import '../../transfer/screens/transfer_detail_screen.dart'; // Import untuk transferByIdProvider
 import '../utils/transaction_screen_helpers.dart';
 import '../../../utils/keyboard.dart';
+
+enum _Mode { transaction, transfer, debt }
 
 class AddEditTransactionScreen extends ConsumerStatefulWidget {
   final Transaction? initialTransaction;
@@ -58,7 +61,8 @@ class _AddEditTransactionScreenState
   Category? _selectedCategory;
   Wallet? _selectedWallet;
   Wallet? _toWallet; // destination wallet when transfer
-  bool _isTransfer = false;
+  _Mode _mode = _Mode.transaction;
+  bool get _isTransfer => _mode == _Mode.transfer;
   bool _isLoading = false;
 
   @override
@@ -79,7 +83,6 @@ class _AddEditTransactionScreenState
       );
       _notesController.text = transaction.notes ?? '';
       _selectedDate = transaction.date;
-      _isTransfer = false;
       // Load category and wallet from IDs will be done in didChangeDependencies
       // after the provider is available
     }
@@ -87,7 +90,7 @@ class _AddEditTransactionScreenState
     // If editing existing transfer, populate fields
     if (widget.initialTransfer != null) {
       final tr = widget.initialTransfer!;
-      _isTransfer = true;
+      _mode = _Mode.transfer;
       final double amount = tr.amount.abs();
       // Format dengan menghilangkan desimal jika .00
       final String amountStr = amount == amount.toInt()
@@ -233,7 +236,18 @@ class _AddEditTransactionScreenState
           Navigator.pop(context);
         }
       },
-      child: Scaffold(
+      child: _mode == _Mode.debt
+          ? DebtFormScreen(
+              out: false,
+              inAdd: (
+                tabs: _buildModeSwitch(),
+                amount: _amountController,
+                notes: _notesController,
+                wallet: _selectedWallet,
+                date: _selectedDate,
+              ),
+            )
+          : Scaffold(
         appBar: AppBar(
           title: Text(
             widget.initialTransfer != null
@@ -409,24 +423,27 @@ class _AddEditTransactionScreenState
   Widget _buildNotesSection() =>
       NotesSection(controller: _notesController, onTapOutside: _unfocus);
 
-  Widget _buildModeSwitch() => SegmentedButton<bool>(
+  Widget _buildModeSwitch() => SegmentedButton<_Mode>(
     showSelectedIcon: false,
+    // three tabs on a narrow phone: no icons, and a long name shrinks instead of wrapping
+    style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6))),
     segments: [
-      ButtonSegment(value: false, label: Text(ref.tr(context, 'tx_mode_transaction')), icon: const Icon(PhRegular.receipt)),
-      ButtonSegment(value: true, label: Text(ref.tr(context, 'tx_mode_transfer')), icon: const Icon(PhRegular.arrowsLeftRight)),
+      for (final (mode, key) in const [
+        (_Mode.transaction, 'tx_mode_transaction'),
+        (_Mode.transfer, 'tx_mode_transfer'),
+        (_Mode.debt, 'debt_title'),
+      ])
+        ButtonSegment(
+          value: mode,
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text(ref.tr(context, key))),
+        ),
     ],
-    selected: {_isTransfer},
-    onSelectionChanged: (sel) {
-      final v = sel.first;
-      setState(() {
-                _isTransfer = v;
-                if (v) {
-                  _selectedCategory = null; // hide category in transfer mode
-                } else {
-                  _toWallet = null;
-                }
-              });
-    },
+    selected: {_mode},
+    onSelectionChanged: (sel) => setState(() {
+      _mode = sel.first;
+      if (_mode != _Mode.transaction) _selectedCategory = null; // only a transaction has one
+      if (_mode != _Mode.transfer) _toWallet = null;
+    }),
   );
 
   Widget _buildToWalletSection(String userId) => _WalletSection(

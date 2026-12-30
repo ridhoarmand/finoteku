@@ -25,6 +25,27 @@ class LedgerItem {
   bool get isTransfer => entry.transferId != null;
 }
 
+/// How a transfer reads. To or from a person (utang-piutang) it is my money going out or
+/// coming in; between my own wallets it is neither.
+({AmountTone tone, String titleKey, IconData icon, Color color}) transferLook(
+  BuildContext context,
+  Wallet? from,
+  Wallet? to,
+) {
+  if (to?.isDebt ?? false) {
+    return (tone: AmountTone.expense, titleKey: 'debt_out', icon: PhRegular.arrowUpRight, color: context.colors.expense);
+  }
+  if (from?.isDebt ?? false) {
+    return (tone: AmountTone.income, titleKey: 'debt_in', icon: PhRegular.arrowDownLeft, color: context.colors.income);
+  }
+  return (
+    tone: AmountTone.transfer,
+    titleKey: 'transfer',
+    icon: PhRegular.arrowsLeftRight,
+    color: Theme.of(context).colorScheme.primary,
+  );
+}
+
 /// Transfers come as two ledger rows (out + in): keep one. Each row names the other
 /// wallet itself, so both are known even when the list is filtered to one wallet.
 List<LedgerItem> ledgerItems(List<LedgerEntry> entries) {
@@ -195,13 +216,14 @@ class LedgerRow extends ConsumerWidget {
     final Color tint;
 
     if (item.isTransfer) {
-      final from = walletMap[item.fromWalletId]?.name;
-      final to = walletMap[item.toWalletId]?.name;
-      icon = PhRegular.arrowsLeftRight;
-      tint = theme.colorScheme.primary;
-      tone = AmountTone.transfer;
-      title = (e.notes?.trim().isNotEmpty ?? false) ? e.notes!.trim() : ref.tr(context, 'transfer');
-      subtitle = '${from ?? '?'} → ${to ?? '?'}';
+      final from = walletMap[item.fromWalletId];
+      final to = walletMap[item.toWalletId];
+      final look = transferLook(context, from, to);
+      tone = look.tone;
+      icon = look.icon;
+      tint = look.color;
+      title = (e.notes?.trim().isNotEmpty ?? false) ? e.notes!.trim() : ref.tr(context, look.titleKey);
+      subtitle = '${from?.name ?? '?'} → ${to?.name ?? '?'}';
     } else {
       final cat = categoryMap[e.categoryId];
       final income = e.signedAmount >= 0;
