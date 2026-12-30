@@ -108,6 +108,15 @@ const sb = {
 } as never;
 
 const tx = (id: string, o: Row = {}): Row => ({ id, user_id: ME, wallet_id: 'cash', category_id: 'kopi', amount: 10000, date: '2026-12-01', notes: 'kopi susu', ...o });
+/** What a client does: show the preview, and once the user agrees send the same thing with its code. */
+async function record(items: tools.RecordItem[], allow_duplicate = false): Promise<Row> {
+  const { confirm_code } = await tools.recordTransactions(sb, ME, items) as Row;
+  return tools.recordTransactions(sb, ME, items, { allow_duplicate, confirm_code });
+}
+async function move(item: tools.TransferItem): Promise<Row> {
+  const { confirm_code } = await tools.recordTransfer(sb, ME, item) as Row;
+  return tools.recordTransfer(sb, ME, { ...item, confirm_code });
+}
 const balance = (id: string) => db.wallets.find((w) => w.id === id)!.balance;
 
 beforeEach(() => {
@@ -132,7 +141,7 @@ beforeEach(() => {
 });
 
 test('records every item in one go and reports ids and new balances', async () => {
-  const r = await tools.recordTransactions(sb, ME, [
+  const r = await record([
     { type: 'expense', amount: 15000, category: 'kopi', wallet: 'go pay', notes: 'kopi susu' },
     { type: 'income', amount: 5000000, category: 'Gaji', wallet: 'BCA', date: '2026-12-25' },
   ]);
@@ -140,18 +149,18 @@ test('records every item in one go and reports ids and new balances', async () =
     { user_id: ME, amount: 15000, category_id: 'kopi', wallet_id: 'gopay', date: TODAY, notes: 'kopi susu' },
     { user_id: ME, amount: 5000000, category_id: 'gaji', wallet_id: 'bca', date: '2026-12-25', notes: null },
   ]);
-  expect(r.saved.map((s) => s.id)).toEqual(db.transactions.map((t) => t.id));
+  expect(r.saved.map((s: Row) => s.id)).toEqual(db.transactions.map((t) => t.id));
   expect(r.saved[0]).toMatchObject({ wallet: 'GoPay', category: 'Kopi', type: 'expense', amount: 15000 });
   expect(r.balances).toEqual({ GoPay: 35000, BCA: 5500000 });
 });
 
 test('no wallet named → the cash wallet', async () => {
-  await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, category: 'Kopi' }]);
+  await record([{ type: 'expense', amount: 1000, category: 'Kopi' }]);
   expect(db.transactions[0].wallet_id).toBe('cash');
 });
 
 test('one bad item saves nothing, and every problem is reported with the valid names', async () => {
-  const run = tools.recordTransactions(sb, ME, [
+  const run = record([
     { type: 'expense', amount: 1000, category: 'Kopi' },
     { type: 'expense', amount: 2000, category: 'Bensin' },
     { type: 'expense', amount: 3000, category: 'Kopi', wallet: 'Mandiri' },
@@ -162,38 +171,38 @@ test('one bad item saves nothing, and every problem is reported with the valid n
 
 test('a name that only resembles a wallet, or a person in utang-piutang, is not guessed', async () => {
   for (const wallet of ['dana darurat bca', 'Budi']) {
-    await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi', wallet }])).rejects.toThrow('tidak dikenal');
+    await expect(record([{ type: 'expense', amount: 1, category: 'Kopi', wallet }])).rejects.toThrow('tidak dikenal');
   }
 });
 
 test('an alias that fits two wallets asks which one; the exact name still works', async () => {
   db.wallets.push({ id: 'bca2', name: 'BCA Tabungan', balance: 0, type: 'bank', user_id: ME });
-  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi', wallet: 'mbca' }])).rejects.toThrow('lebih dari satu');
-  await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi', wallet: 'bca' }]);
+  await expect(record([{ type: 'expense', amount: 1, category: 'Kopi', wallet: 'mbca' }])).rejects.toThrow('lebih dari satu');
+  await record([{ type: 'expense', amount: 1, category: 'Kopi', wallet: 'bca' }]);
   expect(db.transactions[0].wallet_id).toBe('bca');
 });
 
 test('a category name used under two parents needs the parent', async () => {
-  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Lainnya' }])).rejects.toThrow('Rumah > Lainnya');
-  await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'rumah > lainnya' }, { type: 'income', amount: 1, category: 'Lainnya' }]);
+  await expect(record([{ type: 'expense', amount: 1, category: 'Lainnya' }])).rejects.toThrow('Rumah > Lainnya');
+  await record([{ type: 'expense', amount: 1, category: 'rumah > lainnya' }, { type: 'income', amount: 1, category: 'Lainnya' }]);
   expect(db.transactions.map((t) => t.category_id)).toEqual(['rumah-lain', 'lain-in']);
 });
 
 test('a failed insert is an error, but a failed balance read after saving is not', async () => {
   failInsert = true;
-  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi' }])).rejects.toThrow('insert failed');
+  await expect(record([{ type: 'expense', amount: 1, category: 'Kopi' }])).rejects.toThrow('insert failed');
   failInsert = false;
   failBalances = true; // an error here would make the client record it twice
-  const r = await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1, category: 'Kopi' }]);
+  const r = await record([{ type: 'expense', amount: 1, category: 'Kopi' }]);
   expect(r.saved).toHaveLength(1);
   expect(r.balances).toBeNull();
 });
 
 test('transfer goes through the RPC, between two different wallets', async () => {
-  const r = await tools.recordTransfer(sb, ME, { from_wallet: 'bca', to_wallet: 'gopay', amount: 100000 });
+  const r = await move({ from_wallet: 'bca', to_wallet: 'gopay', amount: 100000 });
   expect(rpcCalls).toMatchObject([{ fn: 'create_wallet_transfer', args: { p_user_id: ME, p_from_wallet_id: 'bca', p_to_wallet_id: 'gopay', p_amount: 100000, p_date: TODAY } }]);
   expect(r.saved).toMatchObject({ id: 'tr-new', from_wallet: 'BCA', to_wallet: 'GoPay' });
-  await expect(tools.recordTransfer(sb, ME, { from_wallet: 'bca', to_wallet: 'BCA', amount: 1 })).rejects.toThrow('berbeda');
+  await expect(move({ from_wallet: 'bca', to_wallet: 'BCA', amount: 1 })).rejects.toThrow('berbeda');
 });
 
 test('list: newest first, a transfer once, and says when there is more', async () => {
@@ -293,24 +302,24 @@ test('context: habits come from repeated notes, the latest filing counts most, r
 
 test('record: what is not named follows the habit, and the reply says so', async () => {
   db.transactions = [past('kopi susu', 'kopi', 'gopay', 1), past('kopi susu', 'kopi', 'gopay', 2)];
-  const r = await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, notes: 'Kopi Susu' }]);
+  const r = await record([{ type: 'expense', amount: 1000, notes: 'Kopi Susu' }]);
   expect(db.transactions[2]).toMatchObject({ category_id: 'kopi', wallet_id: 'gopay' });
   expect(r.saved[0].from_habit).toEqual(['category', 'wallet']);
 });
 
 test('record: a named category wins over the habit, but the difference is pointed out', async () => {
   db.transactions = [past('kopi susu', 'kopi', 'gopay', 1), past('kopi susu', 'kopi', 'gopay', 2)];
-  const r = await tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, notes: 'kopi susu', category: 'Rumah', wallet: 'BCA' }]);
+  const r = await record([{ type: 'expense', amount: 1000, notes: 'kopi susu', category: 'Rumah', wallet: 'BCA' }]);
   expect(db.transactions[2]).toMatchObject({ category_id: 'rumah', wallet_id: 'bca' });
   expect(r.saved[0]).toMatchObject({ from_habit: [], usual_category: 'Makan > Kopi' });
 });
 
 test('record: no category and no habit is asked, not guessed; one earlier note is no habit yet', async () => {
   db.transactions = [past('bensin', 'rumah', 'bca', 1)];
-  await expect(tools.recordTransactions(sb, ME, [{ type: 'expense', amount: 1000, notes: 'bensin' }])).rejects.toThrow('Kategori belum disebut');
+  await expect(record([{ type: 'expense', amount: 1000, notes: 'bensin' }])).rejects.toThrow('Kategori belum disebut');
   // the same words as income must not take an expense category
   db.transactions.push(past('bensin', 'rumah', 'bca', 2));
-  await expect(tools.recordTransactions(sb, ME, [{ type: 'income', amount: 1000, notes: 'bensin' }])).rejects.toThrow('Kategori belum disebut');
+  await expect(record([{ type: 'income', amount: 1000, notes: 'bensin' }])).rejects.toThrow('Kategori belum disebut');
   expect(db.transactions).toHaveLength(2);
 });
 
@@ -318,37 +327,75 @@ const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString(
 const coffee = { type: 'expense' as const, amount: 15000, category: 'Kopi', wallet: 'GoPay', notes: 'kopi susu' };
 
 test('duplicate: a repeated call saves nothing, names the entry, and is saved once confirmed', async () => {
-  const { saved } = await tools.recordTransactions(sb, ME, [coffee]);
+  const { saved } = await record([coffee]);
   // a retry may word the note or file it a little differently
   const again = [{ ...coffee, notes: 'Beli kopi susu', category: 'Makan' }, { ...coffee, amount: 7000 }];
-  await expect(tools.recordTransactions(sb, ME, again)).rejects.toThrow(new RegExp(`Belum ada yang disimpan[^]*#1[^]*${saved[0].id}[^]*allow_duplicate`));
+  await expect(record(again)).rejects.toThrow(new RegExp(`Belum ada yang disimpan[^]*#1[^]*${saved[0].id}[^]*allow_duplicate`));
   expect(db.transactions).toHaveLength(1);
-  await tools.recordTransactions(sb, ME, again, true);
+  await record(again, true);
   expect(db.transactions).toHaveLength(3);
 });
 
 test('duplicate: any real difference, an older entry, or two in one message are saved', async () => {
   const row = { amount: 15000, date: TODAY, wallet_id: 'gopay' };
   db.transactions = [tx('old', { ...row, created_at: minutesAgo(11) }), tx('x', { ...row, user_id: 'u2', created_at: minutesAgo(1) })];
-  await tools.recordTransactions(sb, ME, [coffee, coffee]);
+  await record([coffee, coffee]);
   for (const other of [{ amount: 15001 }, { wallet: 'BCA' }, { date: '2026-12-01' }, { notes: 'teh' }, { type: 'income' as const, category: 'Gaji' }]) {
-    await tools.recordTransactions(sb, ME, [{ ...coffee, ...other }]);
+    await record([{ ...coffee, ...other }]);
   }
   expect(db.transactions).toHaveLength(9);
 });
 
 test('duplicate: a transfer repeated the same way is held too, the way back is not', async () => {
-  const move = { from_wallet: 'bca', to_wallet: 'gopay', amount: 100000 };
-  await tools.recordTransfer(sb, ME, move);
-  await expect(tools.recordTransfer(sb, ME, move)).rejects.toThrow(/Belum ada yang disimpan[^]*tr-new[^]*allow_duplicate/);
-  await tools.recordTransfer(sb, ME, { from_wallet: 'gopay', to_wallet: 'bca', amount: 100000 });
-  await tools.recordTransfer(sb, ME, { ...move, allow_duplicate: true });
+  const topUp = { from_wallet: 'bca', to_wallet: 'gopay', amount: 100000 };
+  await move(topUp);
+  await expect(move(topUp)).rejects.toThrow(/Belum ada yang disimpan[^]*tr-new[^]*allow_duplicate/);
+  await move({ from_wallet: 'gopay', to_wallet: 'bca', amount: 100000 });
+  await move({ ...topUp, allow_duplicate: true });
   expect(db.transfers).toHaveLength(3);
 });
 
 test('duplicate: when the check itself fails nothing is saved', async () => {
   failRecent = true;
-  await expect(tools.recordTransactions(sb, ME, [coffee])).rejects.toThrow('Tidak ada yang disimpan');
-  await expect(tools.recordTransfer(sb, ME, { from_wallet: 'bca', to_wallet: 'gopay', amount: 1 })).rejects.toThrow('Tidak ada yang disimpan');
+  await expect(record([coffee])).rejects.toThrow('Tidak ada yang disimpan');
+  await expect(move({ from_wallet: 'bca', to_wallet: 'gopay', amount: 1 })).rejects.toThrow('Tidak ada yang disimpan');
   expect([...db.transactions, ...db.transfers]).toEqual([]);
+});
+
+test('confirm: the first call saves nothing and returns the details as understood', async () => {
+  db.transactions = [past('parkir', 'rumah', 'bca', 1), past('parkir', 'rumah', 'bca', 2)];
+  const r = await tools.recordTransactions(sb, ME, [coffee, { type: 'expense', amount: 2000, notes: 'parkir' }]) as Row;
+  expect(db.transactions).toHaveLength(2);
+  expect(r.saved).toBe(false);
+  expect(r.preview).toMatchObject([
+    { type: 'expense', amount: 15000, category: 'Kopi', wallet: 'GoPay', date: TODAY, notes: 'kopi susu' },
+    { amount: 2000, category: 'Rumah', wallet: 'BCA', from_habit: ['category', 'wallet'] },
+  ]);
+  expect(r.preview[0].id).toBeUndefined();
+});
+
+test('confirm: anything revised after the preview is shown again, not saved', async () => {
+  const { confirm_code } = await tools.recordTransactions(sb, ME, [coffee]) as Row;
+  for (const change of [{ amount: 20000 }, { wallet: 'BCA' }, { category: 'Makan' }, { date: '2026-12-01' }, { notes: 'teh' }]) {
+    const r = await tools.recordTransactions(sb, ME, [{ ...coffee, ...change }], { confirm_code }) as Row;
+    expect(r.saved).toBe(false);
+    expect(r.confirm_code).not.toBe(confirm_code);
+  }
+  expect(db.transactions).toEqual([]);
+  await tools.recordTransactions(sb, ME, [coffee], { confirm_code });
+  expect(db.transactions).toHaveLength(1);
+});
+
+test('confirm: a transfer is shown first too, and a made-up code saves nothing', async () => {
+  const topUp = { from_wallet: 'bca', to_wallet: 'gopay', amount: 100000 };
+  const r = await tools.recordTransfer(sb, ME, { ...topUp, confirm_code: 'ya' }) as Row;
+  expect(r).toMatchObject({ saved: false, preview: { type: 'transfer', from_wallet: 'BCA', to_wallet: 'GoPay', amount: 100000, date: TODAY } });
+  expect(db.transfers).toEqual([]);
+});
+
+test('confirm: the preview already warns about a likely duplicate, so the user is asked once', async () => {
+  const { saved } = await record([coffee]);
+  const r = await tools.recordTransactions(sb, ME, [coffee]) as Row;
+  expect(r.possible_duplicates).toHaveLength(1);
+  expect(r.possible_duplicates[0]).toContain(saved[0].id);
 });

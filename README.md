@@ -17,7 +17,8 @@ edge function bot) ada di repo ini.
   filter per dompet.
 - **Anggaran** bulanan per kategori dan batas total, dengan peringatan di 80% dan 100%.
 - **Lewat asisten AI (MCP)**: catat, cari, dan ringkas keuangan dari Muse (juga di WhatsApp) atau
-  Claude. Model milik asisten yang memahami chat, jadi tidak perlu LLM sendiri. Kategori dan dompet
+  Claude. Model milik asisten yang memahami chat, jadi tidak perlu LLM sendiri. Rinciannya
+  ditampilkan dulu dan baru disimpan setelah disetujui. Kategori dan dompet
   mengikuti kebiasaan dari riwayat, ditambah aturan yang ditulis di Akun → Asisten AI.
 - **Utang-piutang** per orang: cukup uang keluar atau uang masuk, siapa yang berutang dihitung sendiri.
 - Update di dalam aplikasi (Android) dari GitHub Releases, tema terang/gelap, Bahasa Indonesia dan

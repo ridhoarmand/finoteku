@@ -25,6 +25,7 @@ export interface TransferItem {
   date?: string;
   notes?: string;
   allow_duplicate?: boolean;
+  confirm_code?: string;
 }
 export interface ListFilter {
   start?: string;
@@ -274,6 +275,28 @@ async function justRecorded(supabase: SupabaseClient, userId: string, table: 'tr
   return data;
 }
 
+/**
+ * Ties a save to the details the user saw: any other content gives another code, so it is shown again.
+ * It keeps the client from skipping the preview; whether the user really agreed is up to the client.
+ */
+async function confirmCode(userId: string, details: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([userId, details])));
+  return [...new Uint8Array(digest)].slice(0, 6).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const askFirst = <T>(preview: T, confirm_code: string, duplicates: string[]) => ({
+  saved: false as const,
+  preview,
+  confirm_code,
+  ...(duplicates.length && { possible_duplicates: duplicates }),
+  next: 'BELUM DISIMPAN. Tampilkan semua rincian ini ke pengguna, lalu tunggu jawabannya. ' +
+    'Kalau setuju, panggil lagi dengan isi yang sama ditambah confirm_code. ' +
+    'Kalau ada koreksi, panggil lagi dengan isi yang sudah diperbaiki tanpa confirm_code, lalu tampilkan rincian barunya.' +
+    (duplicates.length
+      ? ' possible_duplicates sudah tercatat beberapa menit lalu: tanyakan apakah ini memang transaksi kedua, dan kalau ya sertakan juga allow_duplicate: true.'
+      : ''),
+});
+
 const duplicateError = (found: string[]) =>
   new Error(
     `Belum ada yang disimpan: sama dengan yang dicatat dalam ${DUPLICATE_MINUTES} menit terakhir.\n${found.join('\n')}\n` +
@@ -281,10 +304,15 @@ const duplicateError = (found: string[]) =>
       'Kalau mungkin memang terjadi dua kali, tanyakan ke pengguna, lalu kirim ulang dengan allow_duplicate: true.',
   );
 
-export async function recordTransactions(supabase: SupabaseClient, userId: string, items: RecordItem[], allowDuplicate = false) {
+export async function recordTransactions(
+  supabase: SupabaseClient,
+  userId: string,
+  items: RecordItem[],
+  { allow_duplicate = false, confirm_code }: { allow_duplicate?: boolean; confirm_code?: string } = {},
+) {
   const [ctx, recent] = await Promise.all([
     loadWithHabits(supabase, userId),
-    allowDuplicate ? [] : justRecorded(supabase, userId, 'transactions'),
+    allow_duplicate ? [] : justRecorded(supabase, userId, 'transactions'),
   ]);
   const problems: string[] = [];
   const attempt = <T>(i: number, pick: () => T): T | undefined => {
@@ -315,8 +343,7 @@ export async function recordTransactions(supabase: SupabaseClient, userId: strin
   });
   if (problems.length) throw new Error(`Tidak ada yang disimpan.\n${problems.join('\n')}`);
 
-  const rows = items.map((item, i) => ({
-    id: crypto.randomUUID(),
+  const details = items.map((item, i) => ({
     user_id: userId,
     wallet_id: picked[i].wallet!.id,
     category_id: picked[i].category!.id,
@@ -326,31 +353,34 @@ export async function recordTransactions(supabase: SupabaseClient, userId: strin
   }));
   // the category is left out: a retry may file the same thing differently
   const typeOf = (categoryId: string) => ctx.categories.find((c) => c.id === categoryId)?.type;
-  const duplicates = rows.flatMap((row, i) => {
+  const duplicates = details.flatMap((row, i) => {
     const same = recent.find((r) =>
       Number(r.amount) === row.amount && r.date === row.date && r.wallet_id === row.wallet_id &&
       noteKey(r.notes ?? '') === noteKey(row.notes ?? '') && typeOf(r.category_id) === items[i].type
     );
     return same ? [`#${i + 1}: ${row.notes ?? 'tanpa catatan'}, ${row.amount}, ${picked[i].wallet!.name}, ${row.date} (ID ${same.id})`] : [];
   });
+  const shown = details.map((row, i) => ({
+    from_habit: [!items[i].category && 'category', !items[i].wallet && picked[i].habit?.wallet && 'wallet'].filter(Boolean),
+    ...(picked[i].habit && picked[i].habit!.category.id !== row.category_id &&
+      { usual_category: label(picked[i].habit!.category.name, picked[i].habit!.category.parent_name) }),
+    type: items[i].type,
+    amount: row.amount,
+    category: picked[i].category!.name,
+    wallet: picked[i].wallet!.name,
+    date: row.date,
+    notes: row.notes,
+  }));
+  const code = await confirmCode(userId, details);
+  if (confirm_code !== code) return askFirst(shown, code, duplicates);
   if (duplicates.length) throw duplicateError(duplicates);
 
+  const rows = details.map((row) => ({ id: crypto.randomUUID(), ...row }));
   const { error } = await supabase.from('transactions').insert(rows); // one statement: all or nothing
   if (error) throw new Error(`Tidak ada yang disimpan. ${error.message}`);
 
   return {
-    saved: rows.map((row, i) => ({
-      from_habit: [!items[i].category && 'category', !items[i].wallet && picked[i].habit?.wallet && 'wallet'].filter(Boolean),
-      ...(picked[i].habit && picked[i].habit!.category.id !== row.category_id &&
-        { usual_category: label(picked[i].habit!.category.name, picked[i].habit!.category.parent_name) }),
-      id: row.id,
-      type: items[i].type,
-      amount: row.amount,
-      category: picked[i].category!.name,
-      wallet: picked[i].wallet!.name,
-      date: row.date,
-      notes: row.notes,
-    })),
+    saved: rows.map((row, i) => ({ id: row.id, ...shown[i] })),
     balances: await balancesOf(supabase, userId, picked.map((p) => p.wallet!.name)),
   };
 }
@@ -368,14 +398,18 @@ export async function recordTransfer(supabase: SupabaseClient, userId: string, i
   const same = recent.find((r) =>
     Number(r.amount) === item.amount && r.date === date && r.from_wallet_id === from.id && r.to_wallet_id === to.id
   );
-  if (same) throw duplicateError([`Transfer ${item.amount}, ${from.name} ke ${to.name}, ${date} (ID ${same.id})`]);
+  const duplicates = same ? [`Transfer ${item.amount}, ${from.name} ke ${to.name}, ${date} (ID ${same.id})`] : [];
+  const shown = { type: 'transfer', amount: item.amount, from_wallet: from.name, to_wallet: to.name, date, notes };
+  const code = await confirmCode(userId, [from.id, to.id, item.amount, date, notes]);
+  if (item.confirm_code !== code) return askFirst(shown, code, duplicates);
+  if (duplicates.length) throw duplicateError(duplicates);
   const { data, error } = await createTransfer(supabase, userId, {
     amount: item.amount, date, notes, from_wallet_id: from.id, to_wallet_id: to.id,
     expense_category_id: null, income_category_id: null,
   });
   if (error) throw new Error(`Transfer tidak disimpan. ${error.message}`);
   return {
-    saved: { id: data, type: 'transfer', amount: item.amount, from_wallet: from.name, to_wallet: to.name, date, notes },
+    saved: { id: data, ...shown },
     balances: await balancesOf(supabase, userId, [from.name, to.name]),
   };
 }

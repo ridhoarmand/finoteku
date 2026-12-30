@@ -14,7 +14,7 @@ const assistantStringsEn = {
   'ai_copied': 'Address copied',
   'ai_step2': 'In Muse or Claude, open Settings → Connectors → Add custom connector, then paste it.',
   'ai_step3': 'Choose Connect, sign in with your Finoteku account, then allow access.',
-  'ai_step4': 'Try sending: "coffee 15k gopay".',
+  'ai_step4': 'Try sending: "coffee 15k gopay". The assistant shows the details first and saves only after you agree.',
   'ai_tip': 'Using Muse in WhatsApp? Connect once from its app or website first. The assistant you connect can read your financial records.',
   'ai_rules': 'My rules',
   'ai_rules_body':
@@ -41,7 +41,7 @@ const assistantStringsId = {
   'ai_copied': 'Alamat disalin',
   'ai_step2': 'Di Muse atau Claude, buka Settings → Connectors → Add custom connector, lalu tempel alamatnya.',
   'ai_step3': 'Pilih Connect, masuk dengan akun Finoteku, lalu izinkan akses.',
-  'ai_step4': 'Coba kirim: "kopi 15rb gopay".',
+  'ai_step4': 'Coba kirim: "kopi 15rb gopay". Asisten menampilkan rinciannya dulu dan baru menyimpan setelah kamu setuju.',
   'ai_tip': 'Memakai Muse di WhatsApp? Hubungkan sekali dulu dari aplikasi atau situsnya. Asisten yang terhubung bisa membaca catatan keuanganmu.',
   'ai_rules': 'Aturanku',
   'ai_rules_body':
